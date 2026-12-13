@@ -1,0 +1,53 @@
+# Weekday Planner
+
+A gentle Monday to Friday home planner. Plan every non-cooking job in **Morning**, **Afternoon** and **Evening** slots: cleaning, laundry, errands, bills, family and kids, health, me time, plants and pets. Tick tasks off and get a reminder at each task's time.
+
+It comes in two forms, built from the same code:
+
+| | Android app | Website |
+|---|---|---|
+| Where | [Latest release](https://github.com/anandhavaradhan/planner/releases/latest) | https://anandhavaradhan.github.io/planner/ |
+| Reminders | Ring at each task time, **even when the app is closed and the screen is off** | Chime and pop-up while the page is open |
+| Works offline | Yes | Yes, after the first visit |
+
+## Install the Android app (phone or tablet)
+
+1. On the phone or tablet, open **https://github.com/anandhavaradhan/planner/releases/latest**.
+2. Under **Assets**, tap **WeekdayPlanner-x.y.z.apk**. It downloads.
+3. Open the downloaded file. If Android asks, allow your browser (Chrome or Samsung Internet) to **install unknown apps**, then go back and tap **Install**.
+4. Open **Weekday Planner**. Tap **Turn on reminders**, then **Allow**.
+
+**Samsung tip:** so the phone never silences reminders, open *Settings › Apps › Weekday Planner › Battery* and choose **Unrestricted**.
+
+**Updating:** when a new version is out, the app shows *A new version of the app is ready* with a **Download** button. Install it over the old one. The plan and reminders are kept.
+
+## Use the website
+
+Open **https://anandhavaradhan.github.io/planner/**. To add it to the home screen: in Chrome, tap ⋮ then **Add to home screen** (on iPhone: Share › **Add to Home Screen**).
+
+## Moving a plan to another device
+
+*Backup & settings › Save a backup* makes a small `.json` file. Send it (WhatsApp, email, Drive) to the other device and use *Load a backup* there. This also works between the website and the app, and is a nice way to share a ready-made plan with relatives.
+
+## For developers
+
+```
+www/                 the whole app: index.html, styles.css, app.js (plain JS, no build step)
+android/             Capacitor Android project (generated, with our changes: permissions, icons, signing)
+assets/              icon sources (SVG) and the script that renders them to PNG
+.github/workflows/   android.yml builds the APK; pages.yml publishes the website
+```
+
+- Run the website locally: `npm run serve`, then open http://localhost:8080.
+- Every push builds an APK (download it from the workflow run's **Artifacts**) and updates the website.
+- **Make a release:** bump `version` in `package.json`, commit, then `git tag v1.0.1 && git push origin v1.0.1`. The workflow attaches the APK to a GitHub Release, and installed apps offer the update.
+- Capacitor 9 needs Node 24 or newer and Java 21.
+- `android/app/planner.keystore` signs every build with the same key, so updates install over older versions. It is only meant for these sideloaded builds; use a private key if you ever publish to the Play Store.
+
+Data is saved on the device only (Capacitor Preferences in the app, `localStorage` on the web). Format:
+
+```js
+{ v: 1, updated: 1734000000000,
+  tasks: [{ id, title, time: "10:30", cat: "home", days: [1,3,5], remind: true }],  // days: 1=Mon … 5=Fri
+  done: { "2026-12-14": ["taskId", …] } }                                            // last 21 dates
+```

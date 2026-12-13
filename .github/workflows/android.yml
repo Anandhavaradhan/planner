@@ -1,0 +1,76 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Work out the version
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(node -p "require('./package.json').version")-dev.${GITHUB_RUN_NUMBER}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "window.APP_VERSION = '$VERSION';" > www/version.js
+          echo "Building version $VERSION (code $GITHUB_RUN_NUMBER)"
+
+      - name: Install
+        run: npm ci
+
+      - name: Copy the web app into the Android project
+        run: npx cap sync android
+
+      - name: Build the APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug \
+            -PappVersionCode=${GITHUB_RUN_NUMBER} \
+            -PappVersionName=${{ steps.ver.outputs.version }}
+          mkdir -p ../dist
+          cp app/build/outputs/apk/debug/app-debug.apk ../dist/WeekdayPlanner-${{ steps.ver.outputs.version }}.apk
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeekdayPlanner-${{ steps.ver.outputs.version }}
+          path: dist/*.apk
+
+      - name: Publish a release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Weekday Planner ${{ steps.ver.outputs.version }}
+          files: dist/*.apk
+          make_latest: true
+          body: |
+            **To install on Android:** tap `WeekdayPlanner-${{ steps.ver.outputs.version }}.apk` below on your phone or tablet, then open the downloaded file.
+            If asked, allow your browser to "install unknown apps". Updating keeps your plan and reminders.

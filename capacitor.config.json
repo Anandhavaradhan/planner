@@ -1,0 +1,19 @@
+{
+  "appId": "io.github.anandhavaradhan.weekdayplanner",
+  "appName": "Weekday Planner",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#23305e"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native",
+      "initialViewportFitValueHint": "cover",
+      "style": "DARK"
+    },
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_sun",
+      "iconColor": "#F5A524"
+    }
+  }
+}
