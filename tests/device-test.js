@@ -280,8 +280,9 @@ with zipfile.ZipFile(src) as a, zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) 
     const server = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'application/zip' }); fs.createReadStream(testZip).pipe(r); });
     await new Promise(r => server.listen(8765, '127.0.0.1', r));
     adb('reverse', 'tcp:8765', 'tcp:8765');
+    const sum = require('crypto').createHash('sha256').update(fs.readFileSync(testZip)).digest('hex');
     const before = await ev(() => window.APP_VERSION);
-    const got = await ev(() => { const U = window.Capacitor.Plugins.CapacitorUpdater; return U.download({ url: 'http://localhost:8765/app-update.zip', version: '9.9.9-test' }).then(b => U.next({ id: b.id })).then(() => 'ok', e => 'error: ' + (e && e.message || e)); });
+    const got = await ev(sum => { const U = window.Capacitor.Plugins.CapacitorUpdater; return U.download({ url: 'http://localhost:8765/app-update.zip', version: '9.9.9-test', checksum: sum }).then(b => U.next({ id: b.id })).then(() => 'ok', e => 'error: ' + (e && e.message || e)); }, sum);
     check(got === 'ok', 'the app downloads the update in the background', got);
     key('HOME'); await sleep(3000);
     sh(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`); await sleep(4000);

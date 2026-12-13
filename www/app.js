@@ -841,15 +841,15 @@ async function checkUpdate(){
    const rel = await r.json(), assets = rel.assets || [];
    const pkg = assets.filter(a => (IOS ? /\.ipa$/i : /\.apk$/i).test(a.name)).sort((a, b) => a.name.length - b.name.length)[0];
    const web = assets.find(a => /^app-update-\d+\.\d+\.\d+\.zip$/.test(a.name));
-   Object.assign(ui, {lastUpdateCheck:Date.now(), updateTag:rel.tag_name, updateUrl:pkg ? pkg.browser_download_url : rel.html_url, webUrl:web ? web.browser_download_url : ''}); saveUi();
+   Object.assign(ui, {lastUpdateCheck:Date.now(), updateTag:rel.tag_name, updateUrl:pkg ? pkg.browser_download_url : rel.html_url, webUrl:web ? web.browser_download_url : '', webSum:web && /^sha256:[0-9a-f]{64}$/i.test(web.digest || '') ? web.digest.slice(7) : ''}); saveUi();
   }
   const tag = ui.updateTag;
   if (!tag || !newer(tag, VERSION)) return;
   const tries = (ui.liveTries || {})[tag] || 0;
-  if (Updater && ui.webUrl && series(tag) === series(installed) && tries < 2) {
+  if (Updater && ui.webUrl && ui.webSum && series(tag) === series(installed) && tries < 2) {
    if (ui.liveReady === tag) return;   // already downloaded; it switches on when the app is next opened
    ui.liveTries = {[tag]: tries + 1}; saveUi();
-   const b = await Updater.download({url:ui.webUrl, version:tag.replace(/^v/, '')});
+   const b = await Updater.download({url:ui.webUrl, version:tag.replace(/^v/, ''), checksum:ui.webSum});
    await Updater.next({id:b.id});
    ui.liveReady = tag; saveUi();
    return;

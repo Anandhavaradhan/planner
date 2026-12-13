@@ -57,7 +57,7 @@ function fakeCapacitor(init) {
     Device: { getInfo: async () => ({ manufacturer: cfg.maker || 'Google', platform: cfg.platform || 'android' }) },
     Filesystem: { writeFile: async a => { rec('writeFile', { path: a.path, data: a.data }); return { uri: 'file:///cache/' + a.path }; } },
     App: { addListener, minimizeApp: async () => rec('minimizeApp'), getInfo: async () => ({ version: cfg.nativeVersion || window.APP_VERSION, build: '1' }) },
-    CapacitorUpdater: { notifyAppReady: async () => { rec('notifyAppReady'); return {}; }, download: async a => { rec('download', a); return { id: 'bundle-' + a.version, version: a.version }; }, next: async a => { rec('next', a); return { id: a.id }; } },
+    CapacitorUpdater: { notifyAppReady: async () => { rec('notifyAppReady'); return {}; }, download: async a => { rec('download', a); if (!/^[0-9a-f]{64}$/i.test(a.checksum || '')) throw new Error('Checksum required'); return { id: 'bundle-' + a.version, version: a.version }; }, next: async a => { rec('next', a); return { id: a.id }; } },
     FirebaseAuthentication: cfg.noFA ? undefined : {
       signInWithGoogle: async () => { rec('signInWithGoogle'); if (cfg.cancel) throw new Error('The user canceled the sign-in flow.'); return { credential: { idToken: 'tok-' + cfg.acct } }; },
       signOut: async () => rec('FA.signOut')
@@ -276,12 +276,12 @@ async function addTask(p, title, time, days = [1], extra = {}) {
   }
 
   step('Live updates (quiet, no taps)');
-  const rel = (tag, zip = true) => JSON.stringify({ tag_name: tag, html_url: 'x', assets: [{ name: 'WeekdayPlanner-' + tag.slice(1) + '.apk', browser_download_url: 'https://example.com/a.apk' }, { name: 'WeekdayPlanner.apk', browser_download_url: 'https://example.com/WeekdayPlanner.apk' }].concat(zip ? [{ name: 'app-update-' + tag.slice(1) + '.zip', browser_download_url: 'https://example.com/app-update-' + tag.slice(1) + '.zip' }] : []) });
+  const rel = (tag, zip = true) => JSON.stringify({ tag_name: tag, html_url: 'x', assets: [{ name: 'WeekdayPlanner-' + tag.slice(1) + '.apk', browser_download_url: 'https://example.com/a.apk' }, { name: 'WeekdayPlanner.apk', browser_download_url: 'https://example.com/WeekdayPlanner.apk' }].concat(zip ? [{ name: 'app-update-' + tag.slice(1) + '.zip', digest: 'sha256:' + 'ab'.repeat(32), browser_download_url: 'https://example.com/app-update-' + tag.slice(1) + '.zip' }] : []) });
   let L = await device('L', { native: true, cfg: { perm: 'granted' }, version: '1.1.0', api: rel('v1.1.3') });
   await until(async () => (await calls(L, 'next')).length, 5000);
   check((await calls(L, 'notifyAppReady')).length >= 1, 'the app tells the updater it started fine');
   const dl = (await calls(L, 'download'))[0];
-  check(dl && dl.url === 'https://example.com/app-update-1.1.3.zip' && dl.version === '1.1.3', 'app 1.1.0 quietly downloads the 1.1.3 update', dl || await L.evaluate(() => [localStorage.getItem('wkplan.v1.ui'), window.APP_VERSION, window.__calls.map(c => c[0]).join()]));
+  check(dl && dl.url === 'https://example.com/app-update-1.1.3.zip' && dl.version === '1.1.3' && dl.checksum === 'ab'.repeat(32), 'app 1.1.0 quietly downloads the 1.1.3 update', dl || await L.evaluate(() => [localStorage.getItem('wkplan.v1.ui'), window.APP_VERSION, window.__calls.map(c => c[0]).join()]));
   check((await calls(L, 'next'))[0]?.id === 'bundle-1.1.3', 'and sets it to switch on the next time the app opens');
   check(!/new version/.test(await L.textContent('#tMsg')), 'no "Download" message for a quiet update');
   await L.reload(); await L.waitForSelector('#tabs button'); await sleep(800);
