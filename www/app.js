@@ -6,13 +6,14 @@
 /* ================= platform ================= */
 const Cap = window.Capacitor;
 const NATIVE = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+const IOS = NATIVE && !!Cap.getPlatform && Cap.getPlatform() === 'ios';   // the iPhone / iPad app
 const plugin = name => NATIVE && Cap.Plugins ? (Cap.Plugins[name] || null) : null;
 const LN = plugin('LocalNotifications'), Prefs = plugin('Preferences'), Share = plugin('Share'), FS = plugin('Filesystem'), App = plugin('App');
 const VERSION = window.APP_VERSION || 'dev';
 const REPO = 'anandhavaradhan/planner';
 const KEY = 'wkplan.v1';
 const root = document.documentElement;
-if (NATIVE) root.classList.add('native');
+if (NATIVE) root.classList.add('native', IOS ? 'ios' : 'android');
 
 /* ================= built-in data ================= */
 const BASE_CATS = {
@@ -258,7 +259,7 @@ function renderPlan(){
  }).join('');
  $('shareDay').textContent = sel === tn ? "today's" : DF[sel-1]+"'s";
  $('arc').toggleAttribute('hidden', !S.showArc);   // an <svg> has no .hidden property
- $('signCard').hidden = !(FB_CONFIG && fb && !user && !ui.hideSignCard);
+ $('signCard').hidden = !(ACCOUNTS && fb && !user && !ui.hideSignCard);
  stats(); drawArc();
 }
 function nextTask(){
@@ -437,7 +438,11 @@ ${accountHtml()}
   <button type="button" class="sbtn warn" id="resetBtn"><div><b>Start again with the sample plan</b><span>Removes your own tasks. Save a backup first if unsure.</span></div></button>
  </div>
  <p class="sver">${esc(S.title||'Weekday Planner')} ${esc(VERSION)} · ${NATIVE?'Android app':'website'} · <a href="https://github.com/${REPO}" rel="noopener">About</a></p>`;
- if (NATIVE) remStatus().then(s => { const el = $('remSetNote'); if (el) el.textContent = s.text; });
+ if (NATIVE) remStatus().then(async s => {
+  let txt = s.text;
+  if (s.ok) { try { await reschedQ; const c = ((await LN.getPending()).notifications || []).filter(n => n.id < SNOOZE_BASE).length; txt += ' ' + c + ' reminder' + (c === 1 ? '' : 's') + ' set.'; } catch(e){} }
+  const el = $('remSetNote'); if (el) el.textContent = txt;
+ });
 }
 let remTimer;
 function commit(rerender){
@@ -449,7 +454,7 @@ const sb = $('setBody');
 sb.addEventListener('click', async e => {
  const b = e.target.closest('button'); if (!b) return;
  if (b.dataset.set) { const k = b.dataset.set; S[k] = typeof DEF[k] === 'number' ? +b.dataset.val : b.dataset.val; commit(); }
- else if (b.dataset.tog) { S[b.dataset.tog] = !S[b.dataset.tog]; commit(); }
+ else if (b.dataset.tog) { S[b.dataset.tog] = !S[b.dataset.tog]; if (b.dataset.tog === 'weekend') sel = todayNum() || 1; commit(); }
  else if (b.dataset.catc) { palOpen = palOpen === b.dataset.catc ? null : b.dataset.catc; commit(); }
  else if (b.dataset.catpick) { const k = b.dataset.catpick; S.cats[k] = {...(S.cats[k]||{}), c:b.dataset.val}; palOpen = null; commit(); }
  else if (b.dataset.catdel) {
@@ -657,7 +662,7 @@ $('aSnooze').onclick = () => { if (current) { fired[current.k] = Date.now() + S.
 $('aClose').onclick = closeAlarm;
 
 /* ================= reminders in the Android app (real notifications, even when closed) ================= */
-const SNOOZE_BASE = 300000000;
+const SNOOZE_BASE = 300000000, IOS_MAX = 60;   // IOS_MAX leaves room for snoozes under the iPhone's limit of 64
 const hash = s => { let h = 0; for (const ch of s) h = (h*31 + ch.charCodeAt(0)) | 0; return Math.abs(h) % 199999 + 1; };
 async function remStatus(){
  if (!LN) return {ok:false, text:''};
@@ -670,7 +675,8 @@ async function remStatus(){
 let reschedQ = Promise.resolve();
 function resched(){ if (!LN) return Promise.resolve(); reschedQ = reschedQ.then(doResched).catch(e => console.warn('reschedule failed', e)); return reschedQ; }
 async function registerActions(){
- await LN.registerActionTypes({types:[{id:'TASK', actions:[{id:'done', title:'Done'}, {id:'snooze', title:'Snooze ' + S.snooze + ' min'}]}]});
+ // foreground: on iPhone the buttons open the app, so the tick or snooze is saved straight away
+ await LN.registerActionTypes({types:[{id:'TASK', actions:[{id:'done', title:'Done', foreground:true}, {id:'snooze', title:'Snooze ' + S.snooze + ' min', foreground:true}]}]});
 }
 async function doResched(){
  const st = await remStatus();
@@ -698,9 +704,16 @@ async function doResched(){
     smallIcon: 'ic_stat_sun', iconColor: S.accent.toUpperCase(),
     extra: {taskId:t.id, day:d},
     isExactNotification: st.exact === 'granted',
+    sound: IOS ? 'default' : undefined,
     schedule: {on:{weekday: day === 7 ? 1 : day + 1, hour:Math.floor(m/60), minute:m%60, second:0}, allowWhileIdle:true}
    });
   }
+ }
+ if (IOS && list.length > IOS_MAX) {
+  // An iPhone keeps at most 64 waiting reminders. Keep the soonest ones; the rest are set the next time the app opens.
+  const nowD = now(), nowDay = dayNumOf(nowD), nowM = nowD.getHours()*60 + nowD.getMinutes();
+  const ahead = n => { const day = n.schedule.on.weekday === 1 ? 7 : n.schedule.on.weekday - 1, m = n.schedule.on.hour*60 + n.schedule.on.minute; let d = (day - nowDay + 7) % 7; if (d === 0 && m <= nowM) d = 7; return d*1440 + m - nowM; };
+  list.sort((a, b) => ahead(a) - ahead(b)); list.length = IOS_MAX;
  }
  if (list.length) await LN.schedule({notifications:list});
  writeLocal(KEY+'.ids', list.map(n => n.id));
@@ -713,7 +726,7 @@ function updRemUi(st){
 async function snooze(n){
  await LN.schedule({notifications:[{
   id: SNOOZE_BASE + (n.id % SNOOZE_BASE), title: n.title, body: 'Snoozed · ' + (n.body || ''),
-  channelId:'reminders', actionTypeId:'TASK', smallIcon:'ic_stat_sun', iconColor:S.accent.toUpperCase(),
+  channelId:'reminders', actionTypeId:'TASK', smallIcon:'ic_stat_sun', iconColor:S.accent.toUpperCase(), sound: IOS ? 'default' : undefined,
   extra: n.extra || {}, isExactNotification:false, schedule:{at:new Date(Date.now() + S.snooze*60000), allowWhileIdle:true}
  }]});
 }
@@ -744,7 +757,7 @@ $('wAllow').onclick = async () => {
  if (!st.ok) { await new Promise(r => setTimeout(r, 600)); st = await remStatus(); }
  if (!st.ok) {
   finishWelcome();
-  toast('Reminders are off. To allow them: Settings › Apps › Weekday Planner › Notifications.', {ms:9000});
+  toast('Reminders are off. To allow them: ' + (IOS ? 'Settings › Notifications › Weekday Planner' : 'Settings › Apps › Weekday Planner › Notifications') + '.', {ms:9000});
   return;
  }
  showStep(st.exact !== 'granted' ? 2 : 3); resched();
@@ -756,11 +769,9 @@ $('wDone').onclick = finishWelcome;
 $('remBtn').onclick = () => { if (NATIVE) reminderFlow(); else if (!remOn) webRemindersOn(); else toast('Reminders are on while this page stays open.'); };
 
 async function setupNative(){
- try {
-  await LN.createChannel({id:'reminders', name:'Task reminders', description:'A reminder at each task time', importance:5, visibility:1, vibration:true, lights:true, lightColor:'#F5A524'});
-  await registerActions();
-  await LN.addListener('localNotificationActionPerformed', onAction);
- } catch(e){ console.warn(e); }
+ if (!IOS) { try { await LN.createChannel({id:'reminders', name:'Task reminders', description:'A reminder at each task time', importance:5, visibility:1, vibration:true, lights:true, lightColor:'#F5A524'}); } catch(e){ console.warn(e); } }
+ try { await registerActions(); } catch(e){ console.warn(e); }
+ try { await LN.addListener('localNotificationActionPerformed', onAction); } catch(e){ console.warn(e); }
  if (App) {
   App.addListener('backButton', () => {
    const open = openSheets();
@@ -786,7 +797,7 @@ async function checkUpdate(){
   if (Date.now() - (ui.lastUpdateCheck || 0) >= 6*3600e3) {
    const r = await fetch('https://api.github.com/repos/' + REPO + '/releases/latest', {headers:{Accept:'application/vnd.github+json'}});
    if (!r.ok) return;
-   const rel = await r.json(), apk = (rel.assets || []).find(a => /\.apk$/i.test(a.name));
+   const rel = await r.json(), apk = (rel.assets || []).find(a => (IOS ? /\.ipa$/i : /\.apk$/i).test(a.name));
    Object.assign(ui, {lastUpdateCheck:Date.now(), updateTag:rel.tag_name, updateUrl:apk ? apk.browser_download_url : rel.html_url}); saveUi();
   }
   if (ui.updateTag && newer(ui.updateTag, VERSION)) toast('A new version of the app is ready.', {label:'Download', ms:15000, onClick:() => { location.href = ui.updateUrl; }});
@@ -799,10 +810,11 @@ async function checkUpdate(){
    The device keeps its own copy too, so everything works offline. */
 const FB_CONFIG = window.FIREBASE_CONFIG || null;
 const FA = plugin('FirebaseAuthentication');
+const ACCOUNTS = !!FB_CONFIG && (!NATIVE || !!FA);   // the app needs its Google sign-in part; without it, no account features
 const LOCAL_ONLY = ['size', 'density'];          // text size and spacing stay per device
 let fb = null, fbAuth = null, fbDb = null, user = null, unsub = null, pushTimer = null, syncState = 'off', lastSync = 0, firstSnap = true;
 async function initAccounts(){
- if (!FB_CONFIG) return;
+ if (!ACCOUNTS) return;
  try { fb = await import('./vendor/firebase.js'); } catch(e){ console.warn('accounts unavailable', e); return; }
  const app = fb.initializeApp(FB_CONFIG);
  fbAuth = fb.initializeAuth(app, NATIVE
@@ -814,7 +826,7 @@ async function initAccounts(){
  if (view === 'settings') renderSettings();
 }
 function accountHtml(){
- if (!FB_CONFIG) return '';
+ if (!ACCOUNTS) return '';
  if (!user) return `<div class="sec acct"><h4>Account</h4>
   <p class="prev">Sign in to keep your plan safe and the same on your phone, tablet and the website. You stay signed in.</p>
   <button type="button" class="gbtn" id="signInBtn"${fb?'':' disabled'}><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.8 6.1C12.3 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4 7.1-10 7.1-17.5z"/><path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6.1C1 16.5 0 20.1 0 24s1 7.5 2.6 10.8l7.8-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.3 0-11.7-4.1-13.6-9.8l-7.8 6.1C6.6 42.6 14.6 48 24 48z"/></svg><span>${fb?'Sign in with Google':'Loading…'}</span></button>

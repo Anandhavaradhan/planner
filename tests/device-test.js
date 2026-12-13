@@ -71,7 +71,7 @@ async function connect() {
 const ev = (f, a) => page.evaluate(f, a);
 // Taps and typing go through the page itself, so they also work on very old WebViews.
 async function click(sel) {
-  const ok = await page.waitForFunction(s => { const e = document.querySelector(s); return e && e.offsetParent !== null; }, sel, { timeout: 10000 }).then(() => true, () => false);
+  const ok = await page.waitForFunction(s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && !e.closest('[hidden]'); }, sel, { timeout: 10000 }).then(() => true, () => false);
   if (!ok) throw new Error('not visible: ' + sel);
   await ev(s => document.querySelector(s).click(), sel);
   await sleep(250);

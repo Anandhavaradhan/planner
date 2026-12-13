@@ -33,6 +33,7 @@ button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;min-height:48px;touch-action:manipulation;padding:0}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 [hidden]{display:none!important}
+.ios .android-only{display:none!important}
 h1,h2,h3{line-height:1.1;margin:0}
 .wrap{max-width:1180px;margin:0 auto;padding:0 18px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

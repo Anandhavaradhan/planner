@@ -13,7 +13,13 @@
     },
     "LocalNotifications": {
       "smallIcon": "ic_stat_sun",
-      "iconColor": "#F5A524"
+      "iconColor": "#F5A524",
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "banner",
+        "list"
+      ]
     },
     "FirebaseAuthentication": {
       "skipNativeAuth": true,
@@ -21,5 +27,9 @@
         "google.com"
       ]
     }
+  },
+  "ios": {
+    "backgroundColor": "#23305e",
+    "contentInset": "never"
   }
 }

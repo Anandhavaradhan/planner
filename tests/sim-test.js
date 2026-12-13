@@ -37,7 +37,7 @@ function fakeCapacitor(init) {
   const addListener = async (ev, cb) => { (listeners[ev] = listeners[ev] || []).push(cb); return { remove() {} }; };
   window.__fire = (ev, data) => (listeners[ev] || []).forEach(cb => cb(data));
   window.__pending = () => [...pending.values()];
-  window.Capacitor = { isNativePlatform: () => true, Plugins: {
+  window.Capacitor = { isNativePlatform: () => true, getPlatform: () => cfg.platform || 'android', Plugins: {
     LocalNotifications: {
       checkPermissions: async () => ({ display: cfg.perm }),
       requestPermissions: async () => { rec('requestPermissions'); if (cfg.perm === 'prompt') { cfg.perm = cfg.answer || 'granted'; saveCfg(); } return { display: cfg.perm }; },
@@ -56,7 +56,7 @@ function fakeCapacitor(init) {
     Share: { share: async a => rec('share', a) },
     Filesystem: { writeFile: async a => { rec('writeFile', { path: a.path, data: a.data }); return { uri: 'file:///cache/' + a.path }; } },
     App: { addListener, minimizeApp: async () => rec('minimizeApp') },
-    FirebaseAuthentication: {
+    FirebaseAuthentication: cfg.noFA ? undefined : {
       signInWithGoogle: async () => { rec('signInWithGoogle'); if (cfg.cancel) throw new Error('The user canceled the sign-in flow.'); return { credential: { idToken: 'tok-' + cfg.acct } }; },
       signOut: async () => rec('FA.signOut')
     }
@@ -270,6 +270,39 @@ async function addTask(p, title, time, days = [1], extra = {}) {
   await U.reload(); await U.waitForSelector('#tabs button'); await sleep(800);
   check(!/new version/.test(await U.textContent('#tMsg')), 'an up-to-date app says nothing');
   await U.context().close();
+
+  step('iPhone app');
+  let I = await device('I', { native: true, cfg: { platform: 'ios', answer: 'granted' }, time: '2026-12-16T09:00:00' });
+  check(await I.evaluate(() => document.documentElement.classList.contains('ios')), 'knows it is on an iPhone');
+  await I.click('#wAllow'); await sleep(1200);
+  check(await I.isVisible('#wStep3') && await I.isHidden('#wStep3 .android-only'), 'welcome "All set" without the Samsung tip');
+  await I.click('#wDone'); await sleep(800);
+  check((await calls(I, 'createChannel')).length === 0, 'no Android notification channel on iPhone');
+  const iact = (await calls(I, 'registerActionTypes')).pop();
+  check(iact && iact.types[0].actions.every(a => a.foreground === true), 'Done and Snooze open the app on iPhone');
+  let IP = await pend(I);
+  check(IP.length === 59 && IP.every(x => x.sound === 'default'), 'all 59 reminders set, each with a sound');
+  await I.click('nav [data-view=settings]'); await I.click('[data-tog=weekend]'); await sleep(300);
+  for (let k = 0; k < 4; k++) await addTask(I, 'Extra ' + k, String(7 + k).padStart(2, '0') + ':00', [1, 2, 3, 4, 5, 6, 7]);
+  await sleep(1500);
+  IP = await pend(I);
+  check(IP.length === 60, 'iPhone limit: keeps 60 reminders (iPhones allow 64, leaving room for snoozes)', IP.length);
+  // Wednesday 9 am: the soonest are Wednesday's and Thursday's; the furthest (Tuesday next week) are dropped first
+  const days = IP.map(x => x.schedule.on.weekday);
+  check(days.includes(4) && days.includes(5) && days.filter(d => d === 3).length < 11, 'keeps the soonest reminders, drops the furthest ones', days.join(''));
+  await I.click('nav [data-view=settings]'); await sleep(600);
+  check(/60 reminders set/.test(await I.textContent('#remSetNote')), 'Settings shows how many reminders are set', await I.textContent('#remSetNote'));
+  check(I.errors.length === 0, 'no errors on the iPhone', I.errors);
+  await I.context().close();
+  let I2 = await device('I2', { native: true, cfg: { platform: 'ios', answer: 'denied' } });
+  await I2.click('#wAllow'); await sleep(1200);
+  check(/Settings › Notifications › Weekday Planner/.test(await I2.textContent('#tMsg')), 'refused on iPhone: points to the iPhone Settings path');
+  await I2.context().close();
+  let I3 = await device('I3', { native: true, cfg: { platform: 'ios', perm: 'granted', noFA: true } });
+  check(await I3.isHidden('#signCard'), 'iPhone app without Google sign-in built in: no sign-in card');
+  await I3.click('nav [data-view=settings]');
+  check(await I3.locator('#signInBtn').count() === 0, 'and no Account section');
+  await I3.context().close();
 
   /* ================= accounts and sync ================= */
   step('Sign in on the phone');

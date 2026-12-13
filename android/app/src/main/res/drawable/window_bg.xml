@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Colours behind the status bar (top) and gesture bar (bottom). See MainActivity.paintBars. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><color android:color="#FFFFFF" /></item>
+    <item android:gravity="top" android:height="200dp"><color android:color="#23305E" /></item>
+</layer-list>
