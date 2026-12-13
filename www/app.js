@@ -180,7 +180,8 @@ async function load(){
  fired = readLocal(KEY+'.fired') || {};
 }
 function persist(){ writeLocal(KEY, state); writePref(KEY, state); }
-function touch(){ localRev = Date.now(); writeLocal(KEY+'.rev', localRev); pushSoon(); }
+// Every change gets a number higher than any version seen so far (here or in the account), so a phone whose clock is behind still wins with newer edits.
+function touch(){ localRev = Math.max(Date.now(), localRev + 1, seenRev + 1); writeLocal(KEY+'.rev', localRev); pushSoon(); }
 function save(){
  state.updated = Date.now(); touch();
  const keys = Object.keys(state.done).sort(); while (keys.length > 28) delete state.done[keys.shift()];
@@ -190,7 +191,7 @@ function save(){
 function saveSettings(){ writeLocal(KEY+'.settings', S); writePref(KEY+'.settings', S); }
 const saveFired = () => writeLocal(KEY+'.fired', fired);
 const ui = readLocal(KEY+'.ui') || {};
-let localRev = readLocal(KEY+'.rev') || 0;
+let localRev = readLocal(KEY+'.rev') || 0, seenRev = 0;   // seenRev: newest version seen in the account
 const saveUi = () => writeLocal(KEY+'.ui', ui);
 
 /* ================= look ================= */
@@ -375,7 +376,7 @@ function renderSettings(){
 ${accountHtml()}
  <div class="sec"><h4>Make it yours</h4>
   <label class="fl" for="sTitle">Planner name</label><input type="text" id="sTitle" data-text="title" value="${esc(S.title)}" maxlength="40" placeholder="Weekday Planner">
-  <label class="fl" for="sName">Your name <small>for the greeting</small></label><input type="text" id="sName" data-text="name" value="${esc(S.name)}" maxlength="30" placeholder="${esc(firstName() || 'For example: Amma')}">
+  <label class="fl" for="sName">Your name <small>for the greeting</small></label><input type="text" id="sName" data-text="name" value="${esc(S.name)}" maxlength="30" placeholder="${esc(firstName() || 'Your first name')}">
   <p class="prev">Preview: <b>${esc(greeting())}</b></p>
  </div>
 
@@ -737,13 +738,15 @@ function showStep(n){ ['wStep1','wStep2','wStep3'].forEach((id,i) => $(id).hidde
 async function reminderFlow(){ const st = await remStatus(); showStep(!st.ok ? 1 : st.exact !== 'granted' ? 2 : 3); }
 function finishWelcome(){ closeSheet('welcome'); ui.welcomed = true; saveUi(); resched(); if (view === 'settings') renderSettings(); }
 $('wAllow').onclick = async () => {
- let r = {}; try { r = await LN.requestPermissions(); } catch(e){}
- if (r.display !== 'granted') {
+ try { await LN.requestPermissions(); } catch(e){ console.warn('permission request', e); }
+ // ask Android what was actually allowed, rather than trusting the dialog's answer
+ let st = await remStatus();
+ if (!st.ok) { await new Promise(r => setTimeout(r, 600)); st = await remStatus(); }
+ if (!st.ok) {
   finishWelcome();
   toast('Reminders are off. To allow them: Settings › Apps › Weekday Planner › Notifications.', {ms:9000});
   return;
  }
- const st = await remStatus();
  showStep(st.exact !== 'granted' ? 2 : 3); resched();
 };
 $('wExact').onclick = async () => { try { await LN.changeExactNotificationSetting(); } catch(e){} showStep(3); resched(); };
@@ -866,8 +869,10 @@ function onUser(){
   if (snap.metadata.hasPendingWrites) { setSync(navigator.onLine === false ? 'offline' : 'syncing'); return; }
   if (snap.metadata.fromCache && firstSnap) return;            // wait for the server's copy on first load
   const d = snap.exists() ? snap.data() : null;
+  if (d && d.rev) seenRev = Math.max(seenRev, d.rev);
   if (firstSnap) { firstSnap = false; firstSync(d); }
   else if (d && (d.rev || 0) > localRev) applyRemote(d);
+  else if (d && (d.rev || 0) < localRev) pushSoon();   // the account has an older copy than this device: bring it up to date
   setSync(snap.metadata.fromCache ? 'offline' : 'ok');
  }, err => { console.warn(err); setSync('error'); });
 }

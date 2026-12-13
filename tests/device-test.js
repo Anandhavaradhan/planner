@@ -64,19 +64,28 @@ async function connect() {
   const wv = await device.webView({ pkg: PKG }, { timeout: 30000 });
   page = await wv.page();
   page.on('pageerror', e => { check(false, 'no JavaScript errors', String(e)); });
+  page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log('  [app ' + m.type() + '] ' + m.text().slice(0, 300)); });
   await page.waitForFunction(() => document.querySelector('#tabs button'), null, { timeout: 20000 });
   return page;
 }
 const ev = (f, a) => page.evaluate(f, a);
+// Taps and typing go through the page itself, so they also work on very old WebViews.
+async function click(sel) {
+  const ok = await page.waitForFunction(s => { const e = document.querySelector(s); return e && e.offsetParent !== null; }, sel, { timeout: 10000 }).then(() => true, () => false);
+  if (!ok) throw new Error('not visible: ' + sel);
+  await ev(s => document.querySelector(s).click(), sel);
+  await sleep(250);
+}
+async function fill(sel, v) { await ev(([s, v]) => { const e = document.querySelector(s); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, [sel, v]); }
 const pending = () => ev(() => window.Capacitor.Plugins.LocalNotifications.getPending().then(r => r.notifications));
 
 async function addTaskSoon(title) {
   // a time 2 to 3 minutes from now on the device clock
   const t = await ev(() => { const d = new Date(Date.now() + (new Date().getSeconds() > 35 ? 180e3 : 120e3)); return [d.getHours(), d.getMinutes()].map(n => String(n).padStart(2, '0')).join(':'); });
-  await page.click('#fab');
-  await page.fill('#fTitle', title);
-  await page.fill('#fTime', t);
-  await page.click('#mSave');
+  await click('#fab');
+  await fill('#fTitle', title);
+  await fill('#fTime', t);
+  await click('#mSave');
   await sleep(2500);
   return t;
 }
@@ -116,23 +125,28 @@ async function expandAndTap(title, re) {
   for (const p of ['LocalNotifications', 'Preferences', 'Share', 'Filesystem', 'App', 'FirebaseAuthentication'])
     check(plugins.includes(p), 'native plugin available: ' + p);
   check(await ev(() => window.Capacitor.isNativePlatform() && document.documentElement.classList.contains('native')), 'runs in app mode');
-  check(await ev(() => document.getElementById('welcome').classList.contains('open')), 'welcome sheet shows on first start');
-  shot('welcome');
+  const welcomeOpen = await ev(() => document.getElementById('welcome').classList.contains('open'));
+  shot('first-screen');
 
   step('Turn on reminders');
-  await page.click('#wAllow');
   if (sdk >= 33) {
+    check(welcomeOpen, 'welcome asks to turn on reminders (Android 13 and newer)');
+    await click('#wAllow');
     await sleep(1500); shot('permission-dialog');
     check(!!(await tapText(/^allow$/i)), 'Android asks for notification permission, and we tap Allow');
+    const stepShown = await until(() => ev(() => document.getElementById('welcome').classList.contains('open') ? ['wStep1', 'wStep2', 'wStep3'].find(id => !document.getElementById(id).hidden) : 'closed: ' + document.getElementById('tMsg').textContent), 10000, 500);
+    await sleep(1000);
+    const finalStep = await ev(() => document.getElementById('welcome').classList.contains('open') ? ['wStep1', 'wStep2', 'wStep3'].find(id => !document.getElementById(id).hidden) : 'closed: ' + document.getElementById('tMsg').textContent);
+    check(finalStep === 'wStep3', 'welcome reaches "All set" (exact alarms allowed)', [stepShown, finalStep]);
+    shot('welcome-done');
+    if (finalStep === 'wStep2') await click('#wLater');
+    if (/^wStep/.test(finalStep)) await click('#wDone');
+  } else {
+    check(!welcomeOpen, 'no permission question needed on Android 12 and older');
   }
-  const stepShown = await until(() => ev(() => ['wStep1', 'wStep2', 'wStep3'].find(id => !document.getElementById(id).hidden)), 10000);
-  check(stepShown === 'wStep3', 'welcome reaches "All set" (exact alarms allowed)', stepShown);
-  shot('welcome-done');
-  if (stepShown === 'wStep2') await page.click('#wLater');
-  await page.click('#wDone');
   check(await until(() => ev(() => document.getElementById('remBtn').textContent === 'Reminders on'), 8000), 'header shows "Reminders on"');
 
-  const expected = await ev(() => { const s = JSON.parse(localStorage.getItem('wkplan.v1')); return s.tasks.filter(t => t.remind).reduce((a, t) => a + t.days.filter(d => d <= 5).length, 0); });
+  const expected = 59; // reminders in the sample plan, Mon to Fri
   const pend = await until(async () => { const p = await pending(); return p.length === expected ? p : null; }, 15000);
   check(!!pend, `all weekly reminders scheduled (${expected})`, pend ? null : (await pending()).length);
   const alarms = sh('dumpsys alarm').split('\n').filter(l => l.includes(PKG) && /RTC/.test(l)).length;
@@ -143,24 +157,24 @@ async function expandAndTap(title, re) {
 
   step('Screens');
   for (const v of ['ideas', 'progress', 'settings']) {
-    await page.click(`nav [data-view=${v}]`); await sleep(700);
+    await click(`nav [data-view=${v}]`); await sleep(700);
     check(await ev(v => !document.getElementById('v-' + v).hidden, v), 'opens ' + v);
     shot(v);
   }
   check(await ev(() => !!document.getElementById('signInBtn') && !document.getElementById('signInBtn').disabled), 'Settings shows "Sign in with Google"');
   // plan all seven days, so the test works on a weekend too
-  await page.click('[data-tog=weekend]'); await sleep(500);
+  await click('[data-tog=weekend]'); await sleep(500);
   check(await ev(() => JSON.parse(localStorage.getItem('wkplan.v1.settings')).weekend === true), 'weekend switch saves');
-  await page.click('nav [data-view=plan]'); await sleep(500);
+  await click('nav [data-view=plan]'); await sleep(500);
   check(await ev(() => document.querySelectorAll('#tabs button').length === 7), 'seven day tabs after turning on the weekend');
   await page.evaluate(() => window.scrollTo(0, 99999)); await sleep(400); shot('plan-bottom');
   await page.evaluate(() => window.scrollTo(0, 0));
 
   step('Back button');
-  await page.click('nav [data-view=settings]'); await sleep(400);
+  await click('nav [data-view=settings]'); await sleep(400);
   sh('input keyevent KEYCODE_BACK'); await sleep(800);
   check(await ev(() => !document.getElementById('v-plan').hidden), 'Back from Settings goes to the plan');
-  await page.click('#fab'); await sleep(500);
+  await click('#fab'); await sleep(500);
   sh('input keyevent KEYCODE_BACK'); await sleep(800);
   check(await ev(() => !document.getElementById('modal').classList.contains('open')), 'Back closes the task editor');
 
@@ -208,8 +222,8 @@ async function expandAndTap(title, re) {
   check(again >= expected, 'reminders set again after a restart (' + again + ')');
 
   step('Google sign-in button');
-  await page.click('nav [data-view=settings]'); await sleep(600);
-  await page.click('#signInBtn');
+  await click('nav [data-view=settings]'); await sleep(600);
+  await click('#signInBtn');
   await sleep(7000);
   shot('sign-in');
   console.log('  on screen: ' + nodes().filter(x => x.text).slice(0, 12).map(x => x.text).join(' | '));

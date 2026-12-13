@@ -167,14 +167,14 @@ const SAMPLE_MON = 11; // sample tasks on Monday
   check(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--acc').trim()) === '#38bdf8', 'accent colour changes');
   await page.click('[data-set=font][data-val=classic]');
   check(await page.getAttribute('html', 'data-font') === 'classic', 'font changes');
-  await page.fill('#sTitle', "Amma's Planner");
-  await page.fill('#sName', 'Amma');
-  check(/Good morning, Amma/.test(await page.textContent('.prev b')), 'greeting preview uses the name');
+  await page.fill('#sTitle', "Family Planner");
+  await page.fill('#sName', 'Priya');
+  check(/Good morning, Priya/.test(await page.textContent('.prev b')), 'greeting preview uses the name');
   check(await noOverflow(page), 'Settings fits the screen at extra large text');
   await page.screenshot({ path: path.join(SHOTS, '03-settings-dark-xl.png'), fullPage: true });
   await page.click('nav [data-view=plan]');
-  check(await page.textContent('#appTitle') === "Amma's Planner" && await page.title() === "Amma's Planner", 'planner name shows in the header and tab');
-  check(await page.textContent('#greet') === 'Good morning, Amma', 'greeting on the plan');
+  check(await page.textContent('#appTitle') === "Family Planner" && await page.title() === "Family Planner", 'planner name shows in the header and tab');
+  check(await page.textContent('#greet') === 'Good morning, Priya', 'greeting on the plan');
   check(await noOverflow(page), 'plan fits at extra large text');
   await page.screenshot({ path: path.join(SHOTS, '04-plan-dark-xl.png') });
 

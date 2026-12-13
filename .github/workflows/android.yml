@@ -122,6 +122,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Test the website
         run: node tests/web-test.js
+      - name: Test reminders, sign-in and sync with a pretend phone and server
+        run: node tests/sim-test.js
 
   device-test:
     needs: build
@@ -167,6 +169,7 @@ jobs:
       - name: Print screenshots
         if: always()
         run: |
+          command -v convert >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick >/dev/null; }
           for f in tests/shots/*.png; do
             [ -f "$f" ] || continue
             convert "$f" -resize 420x -quality 62 "${f%.png}.jpg"
