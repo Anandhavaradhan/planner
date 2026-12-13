@@ -1,16 +1,18 @@
 /* End-to-end test of the iPhone app in Apple's iPhone Simulator (run by CI on a Mac).
-   Installs the app, walks through the welcome and the notification permission, checks reminders
-   are set, ticks a task, restarts the app, and saves screenshots to tests/shots.
-   Taps go through AXe (https://github.com/cameroncooke/AXe), which reads the accessibility tree.
+   The simulator's tapping tool (AXe) cannot see inside the app's web page, so a copy of the app
+   gets tests/ios-driver.js added: it works the page from the inside (welcome, reminders, screens,
+   a tick, a restart, a new task) and writes what it finds to a file in the app's Documents.
+   This script installs that copy, taps iPhone's own "Allow notifications" prompt, takes the
+   screenshots, restarts the app when asked, and reports the results.
    Usage: node tests/ios-sim-test.js path/to/App.app */
 const { execFileSync } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-const APP = process.argv[2];
+const SRC = process.argv[2];
 const BUNDLE = 'io.github.anandhavaradhan.weekdayplanner';
 const SHOTS = path.join(__dirname, 'shots');
-const LOG = path.join(SHOTS, 'app-output.txt');
 fs.mkdirSync(SHOTS, { recursive: true });
 const run = (cmd, args, opt = {}) => { try { return execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 << 20, ...opt }); } catch (e) { if (opt.must) throw e; return String(e.stdout || '') + String(e.stderr || ''); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -19,8 +21,11 @@ function check(ok, what, extra) { n++; if (ok) console.log('  PASS ' + what); el
 const step = s => console.log('\n## ' + s);
 let shotN = 0, UDID;
 const shot = name => run('xcrun', ['simctl', 'io', UDID, 'screenshot', path.join(SHOTS, String(++shotN).padStart(2, '0') + '-' + name + '.png')]);
+async function until(fn, ms, every = 1000) { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await sleep(every); } }
+const running = () => /weekdayplanner/.test(run('xcrun', ['simctl', 'spawn', UDID, 'launchctl', 'list']));
+const launch = () => run('xcrun', ['simctl', 'launch', '--terminate-running-process', UDID, BUNDLE], { must: true });
 
-/* ---- the screen, as the accessibility tree sees it ---- */
+/* ---- iPhone's own screens (alerts), as the accessibility tree sees them ---- */
 function elements() {
   const out = run('axe', ['describe-ui', '--udid', UDID]);
   let tree; try { tree = JSON.parse(out.slice(out.indexOf('['))); } catch (e) { return []; }
@@ -29,28 +34,26 @@ function elements() {
     if (Array.isArray(node)) return node.forEach(walk);
     if (!node || typeof node !== 'object') return;
     const f = node.frame || {};
-    list.push({ label: node.AXLabel || '', value: node.AXValue || '', title: node.title || '', type: node.type || node.role || '', x: (f.x || 0) + (f.width || 0) / 2, y: (f.y || 0) + (f.height || 0) / 2, w: f.width || 0 });
+    list.push({ label: node.AXLabel || '', title: node.title || '', x: (f.x || 0) + (f.width || 0) / 2, y: (f.y || 0) + (f.height || 0) / 2, w: f.width || 0, h: f.height || 0 });
     walk(node.children);
   };
   walk(tree);
   return list;
 }
-const text = () => elements().map(e => [e.label, e.value, e.title].filter(Boolean).join(' ')).join(' | ');
-const findAll = re => elements().filter(e => re.test(e.label) || re.test(e.value) || re.test(e.title));
-async function until(fn, ms, every = 1000) { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await sleep(every); } }
-async function tap(re, { pick = 'first', ms = 10000 } = {}) {
-  const els = await until(() => { const f = findAll(re).filter(e => e.w > 0); return f.length ? f : null; }, ms, 700);
-  if (!els) return null;
-  const el = pick === 'lowest' ? els.reduce((a, b) => (b.y > a.y ? b : a)) : els[0];
-  run('axe', ['tap', '-x', String(Math.round(el.x)), '-y', String(Math.round(el.y)), '--udid', UDID]);
-  await sleep(900);
-  return el;
+async function tapAllow() {
+  const el = await until(() => elements().find(e => /^Allow$/.test(e.label || e.title) && e.w > 0), 15000, 800);
+  if (el) { run('axe', ['tap', '-x', String(Math.round(el.x)), '-y', String(Math.round(el.y)), '--udid', UDID]); return 'its button'; }
+  // fallback: the right-hand button of the centred alert
+  const root = elements().reduce((a, b) => (b.w * b.h > a.w * a.h ? b : a), { w: 393, h: 852 });
+  run('axe', ['tap', '-x', String(Math.round(root.w * 0.66)), '-y', String(Math.round(root.h / 2 + 62)), '--udid', UDID]);
+  return 'its position on screen';
 }
-const seen = (re, ms = 8000) => until(() => re.test(text()), ms, 700);
-const running = () => /weekdayplanner/.test(run('xcrun', ['simctl', 'spawn', UDID, 'launchctl', 'list']));
-function launch() {
-  run('xcrun', ['simctl', 'launch', '--terminate-running-process', '--stdout=' + LOG, '--stderr=' + LOG, UDID, BUNDLE], { must: true });
-}
+
+/* ---- the app's Documents folder, where the driver writes ---- */
+let DOCS;
+const docs = () => DOCS || (DOCS = path.join(run('xcrun', ['simctl', 'get_app_container', UDID, BUNDLE, 'data']).trim(), 'Documents'));
+const status = () => { try { return JSON.parse(fs.readFileSync(path.join(docs(), 'ios-test.json'), 'utf8')); } catch (e) { return null; } };
+const ack = id => { fs.mkdirSync(docs(), { recursive: true }); fs.writeFileSync(path.join(docs(), 'ios-test-ack.json'), JSON.stringify({ ack: id })); };
 
 (async () => {
   step('Simulator');
@@ -66,69 +69,51 @@ function launch() {
   run('xcrun', ['simctl', 'ui', UDID, 'appearance', 'light']);
 
   step('Install and first start');
+  // a copy of the app with the test driver added (the shipped app never has it)
+  const APP = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'wp-')), 'App.app');
+  run('cp', ['-R', SRC, APP], { must: true });
+  const idx = path.join(APP, 'public', 'index.html');
+  fs.copyFileSync(path.join(__dirname, 'ios-driver.js'), path.join(APP, 'public', 'ios-driver.js'));
+  fs.writeFileSync(idx, fs.readFileSync(idx, 'utf8').replace('</body>', '<script src="ios-driver.js"></script>\n</body>'));
+  run('codesign', ['--force', '--deep', '--sign', '-', APP], { must: true });
   run('xcrun', ['simctl', 'install', UDID, APP], { must: true });
   check(true, 'app installs');
   launch();
-  await sleep(9000);
-  shot('first-start');
+  await sleep(4000);
   check(running(), 'app is running (no crash at start-up)');
-  check(!!(await seen(/Welcome!/, 20000)), 'welcome screen shows', text().slice(0, 400));
-  check(/Good (morning|afternoon|evening)/.test(text()), 'plan screen is behind it');
-  check(!/Tip for Samsung/.test(text()), 'no Android-only tips on iPhone');
 
-  step('Turn on reminders');
-  check(!!(await tap(/^Turn on reminders$/, { pick: 'lowest' })), 'tap "Turn on reminders"');
-  await sleep(1500); shot('permission');
-  const allow = await tap(/^Allow$/, { ms: 12000 });
-  check(!!allow, 'iPhone asks to allow notifications, and we tap Allow', text().slice(0, 400));
-  check(!!(await seen(/All set/, 10000)), '"All set. Reminders are on."', text().slice(0, 400));
-  shot('all-set');
-  await tap(/^Start planning$/);
-  check(!!(await seen(/Reminders on/, 8000)), 'header shows "Reminders on"');
-  shot('plan');
-
-  step('Screens');
-  for (const v of ['Ideas', 'Progress', 'Settings']) {
-    await tap(new RegExp('^' + v + '$'), { pick: 'lowest' });
-    check(!!(await seen(v === 'Ideas' ? /Ideas to add/ : v === 'Progress' ? /How the week is going/ : /Make the planner yours/, 6000)), 'opens ' + v);
-    shot(v.toLowerCase());
+  step('Inside the app');
+  let seen = 0, last = Date.now(), restarts = 0, printed = 0;
+  for (;;) {
+    const s = status();
+    if (s && s.seq !== seen) {
+      seen = s.seq; last = Date.now();
+      for (; printed < s.checks.length; printed++) { const c = s.checks[printed]; check(c.ok, c.what, c.extra); }
+      if (s.want && s.wantId) {
+        if (s.want.startsWith('shot:')) shot(s.want.slice(5));
+        else if (s.want === 'allow') { await sleep(1200); shot('permission'); console.log('  tapped Allow by ' + await tapAllow()); await sleep(1000); }
+        else if (s.want === 'restart') {
+          restarts++;
+          run('xcrun', ['simctl', 'terminate', UDID, BUNDLE]); await sleep(1500);
+          ack(s.wantId); launch(); await sleep(3000);
+          check(running(), 'app starts again');
+          continue;
+        }
+        ack(s.wantId);
+      }
+      if (s.done) break;
+    }
+    if (Date.now() - last > 90000) { check(false, 'the in-app test keeps going', s ? { want: s.want, checks: s.checks.length, errors: s.errors } : 'no results file'); shot('stuck'); break; }
+    await sleep(700);
   }
-  const remNote = await until(() => (text().match(/On\. Reminders ring on time\.? ?\d+ reminders? set/) || [])[0], 10000);
-  check(/59 reminders set/.test(remNote || ''), 'Settings: all 59 weekly reminders are set with the iPhone', remNote || text().match(/Reminder permission[^|]*\|[^|]*/));
-  check(!/Sign in with Google/.test(text()) || fs.existsSync(path.join(__dirname, '..', 'ios/App/App/GoogleService-Info.plist')), 'sign-in only shows when Google sign-in is built in');
+  const s = status() || {};
+  check(restarts === 1, 'the app was restarted once during the test', restarts);
+  check(!(s.errors || []).length, 'no JavaScript errors in the app', s.errors);
 
-  step('Tick a task and restart');
-  await tap(/^Plan$/, { pick: 'lowest' });
-  const box = await tap(/: mark done$/);
-  check(!!box, 'tap a task\'s tick box');
-  const label = box ? box.label.replace(/: mark done$/, '') : '';
-  check(!!(await seen(new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ': done, tap to undo'), 5000)), 'task shows as done', label);
-  shot('ticked');
-  run('xcrun', ['simctl', 'terminate', UDID, BUNDLE]);
-  await sleep(1500);
-  launch(); await sleep(7000);
-  check(running(), 'app starts again');
-  check(!(await seen(/Welcome!/, 3000)), 'welcome does not show again');
-  check(!!(await seen(new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ': done, tap to undo'), 8000)), 'the tick is still there after a restart');
-  shot('after-restart');
-
-  step('Add a task');
-  await tap(/^Add a task$/);
-  await sleep(800);
-  run('axe', ['type', 'Water the balcony plants', '--udid', UDID]);
-  await sleep(500);
-  await tap(/^Save$/);
-  check(!!(await seen(/Water the balcony plants/, 6000)), 'new task appears in the plan');
-  shot('task-added');
-
-  step('App output');
-  const out = fs.existsSync(LOG) ? fs.readFileSync(LOG, 'utf8') : '';
-  const errs = out.split('\n').filter(l => /\[error\]|Uncaught|TypeError|ReferenceError|Fatal|Thread \d+ Crashed/i.test(l));
-  console.log('  ' + out.split('\n').filter(l => /⚡️|error|warn/i.test(l)).slice(0, 30).join('\n  '));
-  check(errs.length === 0, 'no errors from the app', errs.slice(0, 10));
+  step('Crashes');
   const crashes = run('bash', ['-c', 'ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i "^App" || true']).trim();
   check(!crashes, 'no crash reports', crashes);
 
   console.log(`\n${n - failed} of ${n} checks passed.`);
   process.exit(failed ? 1 : 0);
-})().catch(e => { console.error(e); try { shot('error'); console.log(text().slice(0, 2000)); } catch (x) {} process.exit(1); });
+})().catch(e => { console.error(e); try { shot('error'); } catch (x) {} process.exit(1); });
