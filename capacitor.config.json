@@ -35,7 +35,8 @@
       "appReadyTimeout": 15000,
       "autoDeleteFailed": true,
       "autoDeletePrevious": true,
-      "resetWhenUpdate": true
+      "resetWhenUpdate": true,
+      "httpsOnly": false
     }
   },
   "ios": {
