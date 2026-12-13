@@ -25,6 +25,11 @@ It comes in two forms, built from the same code:
 
 **Updating:** when a new version is out, the app shows *A new version of the app is ready* with a **Download** button. Install it over the old one. The plan and reminders are kept.
 
+## Install the iPhone or iPad app
+
+Free, with SideStore and your own Apple Account. A computer is needed once; after that the app is refreshed
+on the iPhone every 7 days. Step-by-step guide: **[docs/iphone.md](docs/iphone.md)**.
+
 ## Use the website
 
 Open **https://anandhavaradhan.github.io/planner/**. To add it to the home screen: in Chrome, tap ⋮ then **Add to home screen** (on iPhone: Share › **Add to Home Screen**).
@@ -44,17 +49,22 @@ Set-up lives in `www/firebase-config.js` (web config) and `android/app/google-se
 ```
 www/                 the whole app: index.html, styles.css, app.js (plain JS, no build step)
 android/             Capacitor Android project (generated, with our changes: permissions, icons, signing)
+ios/                 Capacitor iPhone project (generated; built on GitHub's Macs)
+tests/               web-test.js (website), sim-test.js (pretend phone + server: reminders, sign-in, sync),
+                     device-test.js (real APK on Android emulators), ios-sim-test.js (iPhone simulator)
+docs/iphone.md       installing on an iPhone
 assets/              icon sources (SVG) and the script that renders them to PNG
-.github/workflows/   android.yml builds the APK; pages.yml publishes the website
+.github/workflows/   android.yml builds and tests the Android and iPhone apps; pages.yml publishes the website
 ```
 
 - Run the website locally: `npm run serve`, then open http://localhost:8080.
-- Every push builds an APK (download it from the workflow run's **Artifacts**) and updates the website.
-- **Make a release:** on GitHub open *Actions › Android APK › Run workflow*, type the new version (for example `1.0.1`, higher than the last one) and press *Run workflow*. Pushing a tag such as `v1.0.1` does the same. The APK is attached to a GitHub Release, and installed apps offer the update.
+- Every push builds the APK and the iPhone `.ipa`, runs all the tests (website, pretend phone, Android emulators, iPhone simulator) and updates the website.
+- Run the quick tests locally with Playwright: `node tests/web-test.js` and `node tests/sim-test.js`.
+- **Make a release:** on GitHub open *Actions › Apps (Android and iPhone) › Run workflow*, type the new version (for example `1.0.1`, higher than the last one) and press *Run workflow*. Pushing a tag such as `v1.0.1` does the same. A release is published only when every test passes. The APK and `.ipa` are attached to a GitHub Release; Android apps offer the update, and SideStore shows it on iPhones.
 - Capacitor 9 needs Node 24 or newer and Java 21.
 - `android/app/planner.keystore` signs every build with the same key, so updates install over older versions. It is only meant for these sideloaded builds; use a private key if you ever publish to the Play Store.
 
-Data is saved on the device only (Capacitor Preferences in the app, `localStorage` on the web). Format:
+Data is saved on the device (Capacitor Preferences in the app, `localStorage` on the web) and, when signed in, in Firestore at `users/{uid}`. Format:
 
 ```js
 { v: 1, updated: 1734000000000,

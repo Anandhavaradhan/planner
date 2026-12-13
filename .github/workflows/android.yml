@@ -208,6 +208,16 @@ jobs:
           fi
       - name: Copy the web app into the iPhone project
         run: npx cap sync ios
+      - name: Let Google sign-in return to the app
+        run: |
+          PL=ios/App/App/GoogleService-Info.plist
+          [ -s "$PL" ] || exit 0
+          RID=$(/usr/libexec/PlistBuddy -c "Print :REVERSED_CLIENT_ID" "$PL")
+          IP=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$IP" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" \
+            -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string $RID" "$IP"
+          echo "Google sign-in URL scheme: $RID"
       - name: Build for the iPhone simulator (for testing)
         run: |
           set -o pipefail
