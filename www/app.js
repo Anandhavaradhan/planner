@@ -7,7 +7,23 @@
 const Cap = window.Capacitor;
 const NATIVE = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
 const IOS = NATIVE && !!Cap.getPlatform && Cap.getPlatform() === 'ios';   // the iPhone / iPad app
+/* Many Android phones stop apps in the background to save battery, which can make reminders late
+   or silent. One setting fixes it; where it is depends on the make of phone. */
+const BATTERY_TIPS = {
+ samsung: ['Samsung', 'Open <b>Settings › Apps › Weekday Planner › Battery</b> and choose <b>Unrestricted</b>.'],
+ oneplus: ['OnePlus', 'Open <b>Settings › Apps › App management › Weekday Planner › Battery usage</b>. Turn on <b>Allow background activity</b>, and <b>Allow auto launch</b> if you see it.'],
+ oppo: ['Oppo', 'Open <b>Settings › Apps › App management › Weekday Planner › Battery usage</b>. Turn on <b>Allow background activity</b> and <b>Allow auto launch</b>.'],
+ realme: ['Realme', 'Open <b>Settings › Apps › App management › Weekday Planner › Battery usage</b>. Turn on <b>Allow background activity</b> and <b>Allow auto launch</b>.'],
+ xiaomi: ['Xiaomi, Redmi and POCO', 'Open <b>Settings › Apps › Manage apps › Weekday Planner</b>. Turn on <b>Autostart</b>, then tap <b>Battery saver</b> and choose <b>No restrictions</b>.'],
+ vivo: ['Vivo and iQOO', 'Open <b>Settings › Battery › Background power consumption management</b>, find <b>Weekday Planner</b> and choose <b>Allow</b>. Also turn on <b>Autostart</b> for it under <b>Settings › Apps</b>, if you see it.'],
+ huawei: ['Huawei and Honor', 'Open <b>Settings › Battery › App launch</b>, find <b>Weekday Planner</b>, switch it to <b>Manage manually</b> and turn on all three switches.'],
+ other: ['this phone', 'Open <b>Settings › Apps › Weekday Planner › Battery</b> and choose <b>Unrestricted</b> (on some phones: <b>Don\'t optimise</b>).']
+};
+let BRAND = 'other';
+const brandOf = m => { m = String(m || '').toLowerCase(); return /oneplus/.test(m) ? 'oneplus' : /samsung/.test(m) ? 'samsung' : /xiaomi|redmi|poco/.test(m) ? 'xiaomi' : /oppo/.test(m) ? 'oppo' : /realme/.test(m) ? 'realme' : /vivo|iqoo/.test(m) ? 'vivo' : /huawei|honor/.test(m) ? 'huawei' : 'other'; };
+const tipHtml = () => { const [name, how] = BATTERY_TIPS[BRAND]; return `<b>So reminders always ring on ${BRAND === 'other' ? 'time' : 'a ' + name + ' phone'}:</b> ${how}`; };
 const plugin = name => NATIVE && Cap.Plugins ? (Cap.Plugins[name] || null) : null;
+const Device = plugin('Device');
 const LN = plugin('LocalNotifications'), Prefs = plugin('Preferences'), Share = plugin('Share'), FS = plugin('Filesystem'), App = plugin('App');
 const VERSION = window.APP_VERSION || 'dev';
 const REPO = 'anandhavaradhan/planner';
@@ -425,7 +441,7 @@ ${accountHtml()}
  </div>
 
  <div class="sec"><h4>Reminders</h4>
-  ${NATIVE ? `<button type="button" class="sbtn" id="remSetBtn"><div><b>Reminder permission</b><span id="remSetNote">Checking…</span></div></button>` : `<p class="prev">On the website, reminders ring only while the page is open. ${/Android/i.test(navigator.userAgent)?'The Android app rings even when closed.':''}</p>`}
+  ${NATIVE ? `<button type="button" class="sbtn" id="remSetBtn"><div><b>Reminder permission</b><span id="remSetNote">Checking…</span></div></button>` + (IOS ? '' : `<p class="prev btip" id="battTip">${tipHtml()}</p>`) : `<p class="prev">On the website, reminders ring only while the page is open. ${/Android/i.test(navigator.userAgent)?'The Android app rings even when closed.':''}</p>`}
   <span class="fl">Remind me <small>how early</small></span>${seg('lead',[[0,'On time'],[5,'5 min'],[10,'10 min'],[15,'15 min']],'Remind me how early')}
   <span class="fl">Snooze for</span>${seg('snooze',[[5,'5 min'],[10,'10 min'],[15,'15 min'],[30,'30 min']],'Snooze for')}
   ${NATIVE ? '' : tog('chime','Chime sound','Play a soft chime with each reminder')}
@@ -774,6 +790,11 @@ $('wDone').onclick = finishWelcome;
 $('remBtn').onclick = () => { if (NATIVE) reminderFlow(); else if (!remOn) webRemindersOn(); else toast('Reminders are on while this page stays open.'); };
 
 async function setupNative(){
+ if (!IOS) {
+  try { if (Device) BRAND = brandOf((await Device.getInfo()).manufacturer); } catch(e){}
+  $('wTip').innerHTML = tipHtml();
+  if (view === 'settings') renderSettings();
+ }
  if (!IOS) { try { await LN.createChannel({id:'reminders', name:'Task reminders', description:'A reminder at each task time', importance:5, visibility:1, vibration:true, lights:true, lightColor:'#F5A524'}); } catch(e){ console.warn(e); } }
  try { await registerActions(); } catch(e){ console.warn(e); }
  try { await LN.addListener('localNotificationActionPerformed', onAction); } catch(e){ console.warn(e); }

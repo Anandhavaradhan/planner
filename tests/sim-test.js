@@ -54,6 +54,7 @@ function fakeCapacitor(init) {
     },
     Preferences: { get: async ({ key }) => ({ value: P[key] === undefined ? null : P[key] }), set: async ({ key, value }) => { P[key] = value; localStorage.setItem('__prefs', JSON.stringify(P)); } },
     Share: { share: async a => rec('share', a) },
+    Device: { getInfo: async () => ({ manufacturer: cfg.maker || 'Google', platform: cfg.platform || 'android' }) },
     Filesystem: { writeFile: async a => { rec('writeFile', { path: a.path, data: a.data }); return { uri: 'file:///cache/' + a.path }; } },
     App: { addListener, minimizeApp: async () => rec('minimizeApp') },
     FirebaseAuthentication: cfg.noFA ? undefined : {
@@ -153,6 +154,7 @@ async function addTask(p, title, time, days = [1], extra = {}) {
   await A.click('#wAllow');
   await until(() => A.isVisible('#wStep3'));
   check(await A.isVisible('#wStep3'), 'after Allow: "All set"');
+  check(/So reminders always ring on time:.*Unrestricted/.test(await A.textContent('#wTip')), 'a general battery tip on a phone without a known quirk', await A.textContent('#wTip'));
   await A.click('#wDone');
   let P = await until(async () => { const x = await pend(A); return x.length ? x : null; });
   const expected = 59; // reminders in the sample plan, Mon to Fri
@@ -260,6 +262,17 @@ async function addTask(p, title, time, days = [1], extra = {}) {
   check((await pend(R)).every(x => x.isExactNotification === true), 'reminders switch to exact');
   await R.context().close();
 
+  step('Battery tips by make of phone');
+  for (const [maker, name, how] of [['OnePlus', 'OnePlus', 'Allow background activity'], ['samsung', 'Samsung', 'Unrestricted'], ['Xiaomi', 'Xiaomi, Redmi and POCO', 'Autostart'], ['realme', 'Realme', 'Allow auto launch'], ['vivo', 'Vivo and iQOO', 'Background power consumption']]) {
+    const D = await device('D-' + maker, { native: true, cfg: { perm: 'granted', maker } });
+    await D.evaluate(() => document.querySelector('#welcome.open') && document.getElementById('wDone').click());
+    await D.click('nav [data-view=settings]');
+    const tip = await until(async () => { const t = await D.textContent('#battTip').catch(() => ''); return t.includes(name) ? t : null; }, 3000);
+    check(!!tip && tip.includes(how), `${name} phone: Settings shows its own battery steps ("${how}")`, tip || await D.textContent('#battTip').catch(() => null));
+    if (maker === 'OnePlus') check(/OnePlus phone:.*App management.*Allow background activity/.test(await D.textContent('#wTip')), 'and so does the welcome screen');
+    await D.context().close();
+  }
+
   step('App update notice');
   let U = await device('U', { native: true, cfg: { perm: 'granted' }, version: '1.0.0' });
   await U.context().route('https://api.github.com/**', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ tag_name: 'v1.1.0', html_url: 'x', assets: [{ name: 'WeekdayPlanner-1.1.0.apk', browser_download_url: 'https://example.com/a.apk' }] }) }));
@@ -277,7 +290,8 @@ async function addTask(p, title, time, days = [1], extra = {}) {
   let I = await device('I', { native: true, cfg: { platform: 'ios', answer: 'granted' }, time: '2026-12-16T09:00:00' });
   check(await I.evaluate(() => document.documentElement.classList.contains('ios')), 'knows it is on an iPhone');
   await I.click('#wAllow'); await sleep(1200);
-  check(await I.isVisible('#wStep3') && await I.isHidden('#wStep3 .android-only'), 'welcome "All set" without the Samsung tip');
+  check(await I.isVisible('#wStep3') && await I.isHidden('#wStep3 .android-only'), 'welcome "All set" without the Android battery tip');
+  check(await I.evaluate(() => !document.getElementById('battTip')), 'no Android battery tip in iPhone Settings');
   await I.click('#wDone'); await sleep(800);
   check((await calls(I, 'createChannel')).length === 0, 'no Android notification channel on iPhone');
   const iact = (await calls(I, 'registerActionTypes')).pop();

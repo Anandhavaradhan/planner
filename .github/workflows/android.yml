@@ -94,7 +94,7 @@ jobs:
           echo "== signing"; "$BT/apksigner" verify --print-certs "$APK" | grep -i -E "SHA-1|SHA-256|DN"
           "$BT/apksigner" verify --print-certs "$APK" | grep -i "SHA-1 digest: 13d226bfab648cf1676c71e8154ba72328041ca6" >/dev/null || fail "APK is not signed with the planner key (updates and Google sign-in would break)"
           echo "== native plugins"; unzip -p "$APK" assets/capacitor.plugins.json | tee /tmp/plugins.json
-          for p in LocalNotifications Preferences Share Filesystem App; do grep -q "\.${p}Plugin\"" /tmp/plugins.json || fail "plugin $p is missing"; done
+          for p in LocalNotifications Preferences Share Filesystem App Device; do grep -q "\.${p}Plugin\"" /tmp/plugins.json || fail "plugin $p is missing"; done
           echo "== web files"; unzip -l "$APK" | grep -E "assets/public/(index.html|app.js|styles.css|firebase-config.js|vendor/firebase.js|version.js)$"
           unzip -p "$APK" assets/public/version.js
           if [ -s android/app/google-services.json ]; then

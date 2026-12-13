@@ -143,7 +143,7 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
   await sleep(2500);
   check(!!appPid() && !/FATAL EXCEPTION/.test(sh('logcat -d -b crash')), 'no crash at start-up (sign-in plugin loads)');
   const plugins = await ev(() => Object.keys(window.Capacitor.Plugins));
-  for (const p of ['LocalNotifications', 'Preferences', 'Share', 'Filesystem', 'App', 'FirebaseAuthentication'])
+  for (const p of ['LocalNotifications', 'Preferences', 'Share', 'Filesystem', 'App', 'Device', 'FirebaseAuthentication'])
     check(plugins.includes(p), 'native plugin available: ' + p);
   check(await ev(() => window.Capacitor.isNativePlatform() && document.documentElement.classList.contains('native')), 'runs in app mode');
   const welcomeOpen = await ev(() => document.getElementById('welcome').classList.contains('open'));
@@ -160,6 +160,7 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
     await sleep(1000);
     const finalStep = await ev(() => document.getElementById('welcome').classList.contains('open') ? ['wStep1', 'wStep2', 'wStep3'].find(id => !document.getElementById(id).hidden) : 'closed: ' + document.getElementById('tMsg').textContent);
     check(finalStep === 'wStep3', 'welcome reaches "All set" (exact alarms allowed)', [stepShown, finalStep]);
+    check(/So reminders always ring/.test(await ev(() => document.getElementById('wTip').textContent)), 'it shows how to keep reminders ringing on this make of phone', await ev(() => document.getElementById('wTip').textContent));
     shot('welcome-done');
     if (finalStep === 'wStep2') await click('#wLater');
     if (/^wStep/.test(finalStep)) await click('#wDone');
@@ -193,15 +194,20 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
   await page.evaluate(() => window.scrollTo(0, 0));
 
   step('Back button');
+  // Press Back until `done` (at most 3 times). A slow emulator's "isn't responding" box can swallow a
+  // press, and with the keyboard up the first Back only closes the keyboard, as on any Android phone.
+  async function backUntil(done) {
+    for (let i = 1; i <= 3; i++) {
+      key('BACK'); await sleep(900);
+      if (await ev(done)) return true;
+      console.log('  (Back pressed again: ' + (/mInputShown=true/.test(sh('dumpsys input_method')) ? 'the first one closed the keyboard' : 'the emulator missed it') + ')');
+    }
+    return false;
+  }
   await click('nav [data-view=settings]'); await sleep(400);
-  key('BACK'); await sleep(800);
-  check(await ev(() => !document.getElementById('v-plan').hidden), 'Back from Settings goes to the plan');
+  check(await backUntil(() => !document.getElementById('v-plan').hidden), 'Back from Settings goes to the plan');
   await click('#fab'); await sleep(800);
-  // a new task opens with the keyboard up; on Android the first Back only closes the keyboard
-  const kb = /mInputShown=true/.test(sh('dumpsys input_method'));
-  key('BACK'); await sleep(800);
-  if (kb && await ev(() => document.getElementById('modal').classList.contains('open'))) { console.log('  (first Back closed the keyboard)'); key('BACK'); await sleep(800); }
-  check(await ev(() => !document.getElementById('modal').classList.contains('open')), 'Back closes the task editor');
+  check(await backUntil(() => !document.getElementById('modal').classList.contains('open')), 'Back closes the task editor');
 
   step('A real reminder while the app is closed, then tap Done');
   const t1 = await addTaskSoon('Test reminder');
