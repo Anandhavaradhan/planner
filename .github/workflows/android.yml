@@ -73,9 +73,14 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug \
-            -PappVersionCode=${GITHUB_RUN_NUMBER} \
-            -PappVersionName=${{ steps.ver.outputs.version }}
+          # try again if a download server is briefly busy ("Too Many Requests")
+          for try in 1 2 3; do
+            ./gradlew --no-daemon assembleDebug \
+              -PappVersionCode=${GITHUB_RUN_NUMBER} \
+              -PappVersionName=${{ steps.ver.outputs.version }} && break
+            [ $try = 3 ] && exit 1
+            echo "Build failed, trying again in $((try * 60)) seconds"; sleep $((try * 60))
+          done
           mkdir -p ../dist
           cp app/build/outputs/apk/debug/app-debug.apk ../dist/WeekdayPlanner-${{ steps.ver.outputs.version }}.apk
 
