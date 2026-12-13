@@ -40,7 +40,7 @@ function fakeCapacitor(init) {
   window.Capacitor = { isNativePlatform: () => true, getPlatform: () => cfg.platform || 'android', Plugins: {
     LocalNotifications: {
       checkPermissions: async () => ({ display: cfg.perm }),
-      requestPermissions: async () => { rec('requestPermissions'); if (cfg.perm === 'prompt') { cfg.perm = cfg.answer || 'granted'; saveCfg(); } return { display: cfg.perm }; },
+      requestPermissions: async () => { rec('requestPermissions'); if (cfg.perm === 'prompt') { cfg.perm = cfg.answer || 'granted'; saveCfg(); } if (cfg.slowAnswer) return new Promise(() => {}); return { display: cfg.perm }; },
       checkExactNotificationSetting: async () => ({ exact_alarm: cfg.exact }),
       changeExactNotificationSetting: async () => { rec('changeExact'); cfg.exact = 'granted'; saveCfg(); return { exact_alarm: 'granted' }; },
       registerActionTypes: async a => rec('registerActionTypes', a),
@@ -262,6 +262,12 @@ async function addTask(p, title, time, days = [1], extra = {}) {
   await R.click('#wExact'); await sleep(400);
   check(await R.isVisible('#wStep3') && (await calls(R, 'changeExact')).length === 1, 'opens the setting, then All set');
   check((await pend(R)).every(x => x.isExactNotification === true), 'reminders switch to exact');
+  await R.context().close();
+  R = await device('R3', { native: true, cfg: { slowAnswer: true } });
+  await R.click('#wAllow'); await sleep(500);
+  check(await R.isVisible('#wStep1'), 'slow phone: Android has not answered yet, welcome waits');
+  await R.evaluate(() => window.__fire('resume')); await sleep(2200);
+  check(await R.isVisible('#wStep3') && (await pend(R)).length > 0, 'back from the permission dialog: moves on to All set by itself, reminders set');
   await R.context().close();
 
   step('Battery tips by make of phone');

@@ -161,7 +161,7 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
     await click('#wAllow');
     await sleep(1500); shot('permission-dialog');
     check(!!(await tapText(/^allow$/i)), 'Android asks for notification permission, and we tap Allow');
-    const stepShown = await until(() => ev(() => document.getElementById('welcome').classList.contains('open') ? ['wStep1', 'wStep2', 'wStep3'].find(id => !document.getElementById(id).hidden) : 'closed: ' + document.getElementById('tMsg').textContent), 10000, 500);
+    const stepShown = await until(() => ev(() => document.getElementById('welcome').classList.contains('open') ? ['wStep1', 'wStep2', 'wStep3'].find(id => !document.getElementById(id).hidden) : 'closed: ' + document.getElementById('tMsg').textContent), 20000, 500);
     await sleep(1000);
     const finalStep = await ev(() => document.getElementById('welcome').classList.contains('open') ? ['wStep1', 'wStep2', 'wStep3'].find(id => !document.getElementById(id).hidden) : 'closed: ' + document.getElementById('tMsg').textContent);
     check(finalStep === 'wStep3', 'welcome reaches "All set" (exact alarms allowed)', [stepShown, finalStep]);

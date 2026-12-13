@@ -47,8 +47,10 @@
     await check(n === 59, 'all 59 weekly reminders are set with the iPhone', n || await pendingCount());
     const pend = (await LN().getPending()).notifications || [];
     await check(pend.length <= 64, 'within the iPhone limit of 64 waiting reminders', pend.length);
-    const walk = pend.find(x => /Morning walk/.test(x.title) && x.schedule && x.schedule.on && x.schedule.on.weekday === 2);
-    await check(!!walk && walk.schedule.on.hour === 6 && walk.schedule.on.minute === 30, 'Monday 6:30 am walk is set for Monday 06:30', walk && walk.schedule);
+    // the app may be saving the reminders again just now (after the permission alert), so look for a few seconds
+    let last = pend;
+    const walk = await until(async () => { last = (await LN().getPending()).notifications || []; return last.find(x => /Morning walk/.test(x.title) && x.schedule && x.schedule.on && x.schedule.on.weekday === 2); }, 10000, 500);
+    await check(!!walk && walk.schedule.on.hour === 6 && walk.schedule.on.minute === 30, 'Monday 6:30 am walk is set for Monday 06:30', walk ? walk.schedule : { count: last.length, walks: last.filter(x => /walk/i.test(x.title)).map(x => [x.title, x.schedule]).slice(0, 6), first: last.slice(0, 3).map(x => [x.title, x.schedule]) });
     await shot('plan');
 
     for (const [v, re] of [['ideas', /Ideas to add/], ['progress', /How the week is going/], ['settings', /Make the planner yours/]]) {

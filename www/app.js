@@ -787,6 +787,14 @@ $('wAllow').onclick = async () => {
  }
  showStep(st.exact !== 'granted' ? 2 : 3); resched();
 };
+// Back from Android's permission dialog: if the answer is slow to arrive, move on anyway once reminders are allowed.
+async function welcomeCatchUp(){
+ if (!$('welcome').classList.contains('open') || $('wStep1').hidden) return;
+ await new Promise(r => setTimeout(r, 1500));
+ if (!$('welcome').classList.contains('open') || $('wStep1').hidden) return;
+ const st = await remStatus();
+ if (st.ok) showStep(st.exact !== 'granted' ? 2 : 3);
+}
 $('wExact').onclick = async () => { try { await LN.changeExactNotificationSetting(); } catch(e){} showStep(3); resched(); };
 $('wLater').onclick = () => { showStep(3); resched(); };
 $('wSkip').onclick = finishWelcome;
@@ -810,7 +818,7 @@ async function setupNative(){
    else if (view !== 'plan') go('plan');
    else App.minimizeApp();
   });
-  App.addListener('resume', () => { renderView(); resched(); checkUpdate(); });
+  App.addListener('resume', () => { renderView(); resched(); checkUpdate(); welcomeCatchUp(); });
  }
  const st = await remStatus();
  updRemUi(st);
