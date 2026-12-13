@@ -21,6 +21,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      release: ${{ steps.ver.outputs.release }}
     steps:
       - uses: actions/checkout@v4
 
@@ -76,21 +79,124 @@ jobs:
           mkdir -p ../dist
           cp app/build/outputs/apk/debug/app-debug.apk ../dist/WeekdayPlanner-${{ steps.ver.outputs.version }}.apk
 
+      - name: Inspect the APK
+        run: |
+          set -e
+          APK=$(ls dist/*.apk)
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          fail() { echo "::error::$1"; exit 1; }
+          echo "== package"; "$BT/aapt2" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion|application-label|uses-permission)"
+          echo "== signing"; "$BT/apksigner" verify --print-certs "$APK" | grep -i -E "SHA-1|SHA-256|DN"
+          "$BT/apksigner" verify --print-certs "$APK" | grep -i "SHA-1 digest: 13d226bfab648cf1676c71e8154ba72328041ca6" >/dev/null || fail "APK is not signed with the planner key (updates and Google sign-in would break)"
+          echo "== native plugins"; unzip -p "$APK" assets/capacitor.plugins.json | tee /tmp/plugins.json
+          for p in LocalNotifications Preferences Share Filesystem App; do grep -q "\.${p}Plugin\"" /tmp/plugins.json || fail "plugin $p is missing"; done
+          echo "== web files"; unzip -l "$APK" | grep -E "assets/public/(index.html|app.js|styles.css|firebase-config.js|vendor/firebase.js|version.js)$"
+          unzip -p "$APK" assets/public/version.js
+          if [ -s android/app/google-services.json ]; then
+            grep -qi FirebaseAuthentication /tmp/plugins.json || fail "Google sign-in plugin is missing"
+            "$BT/aapt2" dump resources "$APK" | grep -A1 "string/default_web_client_id" | tee /tmp/cid.txt
+            grep -q "apps.googleusercontent.com" /tmp/cid.txt || fail "Google sign-in client id is missing"
+            unzip -p "$APK" assets/public/firebase-config.js | grep -q "apiKey" || fail "website Firebase config is empty"
+          fi
+          for perm in POST_NOTIFICATIONS USE_EXACT_ALARM RECEIVE_BOOT_COMPLETED; do
+            "$BT/aapt2" dump permissions "$APK" | grep -q "$perm" || fail "permission $perm is missing"
+          done
+          echo "APK looks right."
+
       - name: Upload the APK
         uses: actions/upload-artifact@v4
         with:
-          name: WeekdayPlanner-${{ steps.ver.outputs.version }}
+          name: apk
           path: dist/*.apk
 
-      - name: Publish a release (tags, or a manual run with a version)
-        if: steps.ver.outputs.release == 'true'
+  web-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install the test browser
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps chromium
+      - name: Test the website
+        run: node tests/web-test.js
+
+  device-test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: phone-android15
+            api: 35
+            profile: pixel_7
+          - name: tablet-android11
+            api: 30
+            profile: pixel_c
+    name: device-test (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: dist
+      - name: Install the test tools
+        run: npm install --no-save --no-package-lock playwright@1
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the app on an Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: ${{ matrix.profile }}
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: node tests/device-test.js "$(ls dist/*.apk)"
+      - name: Print screenshots
+        if: always()
+        run: |
+          for f in tests/shots/*.png; do
+            [ -f "$f" ] || continue
+            convert "$f" -resize 420x -quality 62 "${f%.png}.jpg"
+            echo "@@SHOT ${{ matrix.name }}-$(basename "${f%.png}")"
+            base64 -w 3000 "${f%.png}.jpg"
+            echo "@@END"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.name }}
+          path: tests/shots/*.png
+
+  release:
+    needs: [build, web-test, device-test]
+    if: needs.build.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: dist
+      - name: Publish the release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.ver.outputs.version }}
+          tag_name: v${{ needs.build.outputs.version }}
           target_commitish: ${{ github.sha }}
-          name: Weekday Planner ${{ steps.ver.outputs.version }}
+          name: Weekday Planner ${{ needs.build.outputs.version }}
           files: dist/*.apk
           make_latest: true
           body: |
-            **To install on Android:** tap `WeekdayPlanner-${{ steps.ver.outputs.version }}.apk` below on your phone or tablet, then open the downloaded file.
+            **To install on Android:** tap `WeekdayPlanner-${{ needs.build.outputs.version }}.apk` below on your phone or tablet, then open the downloaded file.
             If asked, allow your browser to "install unknown apps". Updating keeps your plan and reminders.

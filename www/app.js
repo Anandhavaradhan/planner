@@ -102,7 +102,7 @@ function cleanSettings(raw){
 let S = copy(DEF);
 
 /* ================= plan data ================= */
-let uid = 0; const nid = () => Date.now().toString(36) + (uid++).toString(36);
+let uid = 0; const nid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7) + (uid++).toString(36);
 const sample = () => ({v:1, updated:0, tasks:SAMPLE.map(([title,time,cat,days]) => ({id:nid(), title, time, cat, days:[...days], remind:true})), done:{}});
 let state = sample();
 let fired = {};
@@ -256,7 +256,7 @@ function renderPlan(){
   return `<section class="part" style="--c:${s.c}"><div class="phead"><h2>${esc(s.n)}</h2><span>${s.r}</span>${items.length?`<span class="cnt">${doneN}/${items.length}</span>`:''}</div>${S.showTips?`<p class="tip">${s.tip}</p>`:''}<ul>${body}</ul>${hiddenN||(S.hideDone&&peek[si]&&doneN)?`<button type="button" class="peek" data-act="peek" data-slot="${si}">${peek[si]?'Hide finished tasks':`Show ${hiddenN} finished`}</button>`:''}<button type="button" class="padd" data-act="add" data-slot="${si}">+ Add to ${esc(s.n.toLowerCase())}</button></section>`;
  }).join('');
  $('shareDay').textContent = sel === tn ? "today's" : DF[sel-1]+"'s";
- $('arc').hidden = !S.showArc;
+ $('arc').toggleAttribute('hidden', !S.showArc);   // an <svg> has no .hidden property
  $('signCard').hidden = !(FB_CONFIG && fb && !user && !ui.hideSignCard);
  stats(); drawArc();
 }

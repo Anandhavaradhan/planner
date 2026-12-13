@@ -1,0 +1,229 @@
+/* End-to-end test of the real APK on an Android emulator (run by CI).
+   Installs the app, walks through first-run, checks reminders are scheduled with Android,
+   waits for real notifications and presses their Done and Snooze buttons, tries Google sign-in,
+   and saves screenshots to tests/shots.
+   Usage: node tests/device-test.js path/to/app.apk */
+const { _android } = require('playwright');
+const { execFileSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const APK = process.argv[2];
+const PKG = 'io.github.anandhavaradhan.weekdayplanner';
+const SHOTS = path.join(__dirname, 'shots');
+fs.mkdirSync(SHOTS, { recursive: true });
+
+const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 64 << 20 });
+const sh = cmd => { try { return adb('shell', cmd); } catch (e) { return String(e.stdout || ''); } };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let failed = 0, n = 0;
+function check(ok, what, extra) {
+  n++;
+  if (ok) console.log('  PASS ' + what);
+  else { failed++; console.log('  FAIL ' + what + (extra !== undefined ? '  →  ' + JSON.stringify(extra) : '')); }
+  return ok;
+}
+const step = s => console.log('\n## ' + s);
+let shotN = 0;
+function shot(name) {
+  const f = path.join(SHOTS, String(++shotN).padStart(2, '0') + '-' + name + '.png');
+  fs.writeFileSync(f, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64 << 20 }));
+}
+async function until(fn, ms, every = 1000) {
+  const end = Date.now() + ms;
+  for (;;) { let v; try { v = await fn(); } catch (e) { v = null; } if (v) return v; if (Date.now() > end) return null; await sleep(every); }
+}
+
+/* --- reading and tapping the native screen with uiautomator --- */
+function nodes() {
+  for (let i = 0; i < 3; i++) {
+    const out = sh('uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; cat /sdcard/ui.xml');
+    if (out.includes('<hierarchy')) {
+      return [...out.matchAll(/<node [^>]*>/g)].map(m => {
+        const a = k => { const r = m[0].match(new RegExp(' ' + k + '="([^"]*)"')); return r ? r[1] : ''; };
+        const b = a('bounds').match(/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/);
+        return { text: a('text'), desc: a('content-desc'), id: a('resource-id'), pkg: a('package'),
+          x: b ? (+b[1] + +b[3]) >> 1 : 0, y: b ? (+b[2] + +b[4]) >> 1 : 0 };
+      });
+    }
+  }
+  return [];
+}
+const find = re => nodes().find(x => re.test(x.text) || re.test(x.desc));
+async function tapText(re, ms = 10000) {
+  const el = await until(() => find(re), ms, 700);
+  if (el) sh(`input tap ${el.x} ${el.y}`);
+  return el;
+}
+const appPid = () => sh(`pidof ${PKG}`).trim();
+const resumed = () => /ResumedActivity.*weekdayplanner/.test(sh('dumpsys activity activities | grep -E "ResumedActivity"'));
+const notif = title => sh('dumpsys notification --noredact').includes('android.title=String (' + title + ')');
+
+let device, page;
+async function connect() {
+  const wv = await device.webView({ pkg: PKG }, { timeout: 30000 });
+  page = await wv.page();
+  page.on('pageerror', e => { check(false, 'no JavaScript errors', String(e)); });
+  await page.waitForFunction(() => document.querySelector('#tabs button'), null, { timeout: 20000 });
+  return page;
+}
+const ev = (f, a) => page.evaluate(f, a);
+const pending = () => ev(() => window.Capacitor.Plugins.LocalNotifications.getPending().then(r => r.notifications));
+
+async function addTaskSoon(title) {
+  // a time 2 to 3 minutes from now on the device clock
+  const t = await ev(() => { const d = new Date(Date.now() + (new Date().getSeconds() > 35 ? 180e3 : 120e3)); return [d.getHours(), d.getMinutes()].map(n => String(n).padStart(2, '0')).join(':'); });
+  await page.click('#fab');
+  await page.fill('#fTitle', title);
+  await page.fill('#fTime', t);
+  await page.click('#mSave');
+  await sleep(2500);
+  return t;
+}
+async function expandAndTap(title, re) {
+  sh('cmd statusbar expand-notifications');
+  await sleep(1500);
+  let btn = find(re);
+  if (!btn) { const t = find(new RegExp('^' + title + '$')); if (t) { sh(`input swipe ${t.x} ${t.y} ${t.x} ${t.y + 400} 300`); await sleep(1200); } btn = find(re); }
+  if (!btn) { const ex = nodes().find(x => /expand/i.test(x.desc) && x.pkg === 'com.android.systemui'); if (ex) { sh(`input tap ${ex.x} ${ex.y}`); await sleep(1200); } btn = find(re); }
+  shot('notification-' + title.replace(/\W+/g, '-').toLowerCase());
+  if (btn) sh(`input tap ${btn.x} ${btn.y}`);
+  return btn;
+}
+
+(async () => {
+  const sdk = +sh('getprop ro.build.version.sdk').trim();
+  console.log('Android API ' + sdk + ', ' + sh('getprop ro.product.model').trim() + ', WebView ' + (sh('dumpsys package com.google.android.webview | grep versionName').trim().split('\n')[0] || '?'));
+
+  step('Install');
+  adb('install', '-r', APK);
+  const perms = sh(`dumpsys package ${PKG}`);
+  check(perms.includes('versionName='), 'app installed', null);
+  console.log('  ' + (perms.match(/versionName=\S+/) || [''])[0] + ' ' + (perms.match(/versionCode=\d+/) || [''])[0]);
+  if (sdk >= 33) check(/USE_EXACT_ALARM: granted=true/.test(perms), 'exact alarm permission granted at install');
+  check(/RECEIVE_BOOT_COMPLETED: granted=true/.test(perms), 'can restore reminders after a restart');
+
+  step('First start');
+  sh('logcat -c');
+  sh('cmd notification set_dnd off');
+  sh(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`);
+  check(!!(await until(() => appPid(), 20000)), 'app process starts');
+  device = (await _android.devices({ omitDriverInstall: true }))[0];
+  await connect();
+  await sleep(2500);
+  check(!!appPid() && !/FATAL EXCEPTION/.test(sh('logcat -d -b crash')), 'no crash at start-up (sign-in plugin loads)');
+  const plugins = await ev(() => Object.keys(window.Capacitor.Plugins));
+  for (const p of ['LocalNotifications', 'Preferences', 'Share', 'Filesystem', 'App', 'FirebaseAuthentication'])
+    check(plugins.includes(p), 'native plugin available: ' + p);
+  check(await ev(() => window.Capacitor.isNativePlatform() && document.documentElement.classList.contains('native')), 'runs in app mode');
+  check(await ev(() => document.getElementById('welcome').classList.contains('open')), 'welcome sheet shows on first start');
+  shot('welcome');
+
+  step('Turn on reminders');
+  await page.click('#wAllow');
+  if (sdk >= 33) {
+    await sleep(1500); shot('permission-dialog');
+    check(!!(await tapText(/^allow$/i)), 'Android asks for notification permission, and we tap Allow');
+  }
+  const stepShown = await until(() => ev(() => ['wStep1', 'wStep2', 'wStep3'].find(id => !document.getElementById(id).hidden)), 10000);
+  check(stepShown === 'wStep3', 'welcome reaches "All set" (exact alarms allowed)', stepShown);
+  shot('welcome-done');
+  if (stepShown === 'wStep2') await page.click('#wLater');
+  await page.click('#wDone');
+  check(await until(() => ev(() => document.getElementById('remBtn').textContent === 'Reminders on'), 8000), 'header shows "Reminders on"');
+
+  const expected = await ev(() => { const s = JSON.parse(localStorage.getItem('wkplan.v1')); return s.tasks.filter(t => t.remind).reduce((a, t) => a + t.days.filter(d => d <= 5).length, 0); });
+  const pend = await until(async () => { const p = await pending(); return p.length === expected ? p : null; }, 15000);
+  check(!!pend, `all weekly reminders scheduled (${expected})`, pend ? null : (await pending()).length);
+  const alarms = sh('dumpsys alarm').split('\n').filter(l => l.includes(PKG) && /RTC/.test(l)).length;
+  check(alarms > 0, 'Android has alarms set for the app (' + alarms + ')');
+  const walk = (pend || []).find(x => /Morning walk/.test(x.title) && x.schedule && x.schedule.on && x.schedule.on.weekday === 2);
+  check(!!walk && walk.schedule.on.hour === 6 && walk.schedule.on.minute === 30, 'Monday 6:30 am walk is set for Monday 06:30', walk && walk.schedule);
+  shot('plan');
+
+  step('Screens');
+  for (const v of ['ideas', 'progress', 'settings']) {
+    await page.click(`nav [data-view=${v}]`); await sleep(700);
+    check(await ev(v => !document.getElementById('v-' + v).hidden, v), 'opens ' + v);
+    shot(v);
+  }
+  check(await ev(() => !!document.getElementById('signInBtn') && !document.getElementById('signInBtn').disabled), 'Settings shows "Sign in with Google"');
+  // plan all seven days, so the test works on a weekend too
+  await page.click('[data-tog=weekend]'); await sleep(500);
+  check(await ev(() => JSON.parse(localStorage.getItem('wkplan.v1.settings')).weekend === true), 'weekend switch saves');
+  await page.click('nav [data-view=plan]'); await sleep(500);
+  check(await ev(() => document.querySelectorAll('#tabs button').length === 7), 'seven day tabs after turning on the weekend');
+  await page.evaluate(() => window.scrollTo(0, 99999)); await sleep(400); shot('plan-bottom');
+  await page.evaluate(() => window.scrollTo(0, 0));
+
+  step('Back button');
+  await page.click('nav [data-view=settings]'); await sleep(400);
+  sh('input keyevent KEYCODE_BACK'); await sleep(800);
+  check(await ev(() => !document.getElementById('v-plan').hidden), 'Back from Settings goes to the plan');
+  await page.click('#fab'); await sleep(500);
+  sh('input keyevent KEYCODE_BACK'); await sleep(800);
+  check(await ev(() => !document.getElementById('modal').classList.contains('open')), 'Back closes the task editor');
+
+  step('A real reminder while the app is closed, then tap Done');
+  const t1 = await addTaskSoon('Test reminder');
+  const p1 = await pending();
+  check(p1.some(x => x.title === 'Test reminder'), 'new task gets a reminder at ' + t1);
+  const id1 = await ev(() => JSON.parse(localStorage.getItem('wkplan.v1')).tasks.find(t => t.title === 'Test reminder').id);
+  sh('input keyevent KEYCODE_HOME'); await sleep(1500);
+  sh(`am kill ${PKG}`); await sleep(1500);
+  console.log('  app process ' + (appPid() ? 'still alive (Android kept it)' : 'stopped'));
+  const got = await until(() => notif('Test reminder'), 300000, 3000);
+  check(!!got, 'notification "Test reminder" appears on time');
+  check(/ic_stat_sun|icon=Icon\(typ=RESOURCE/.test(sh('dumpsys notification --noredact')), 'notification has the app icon');
+  const done = await expandAndTap('Test reminder', /^done$/i);
+  check(!!done, 'notification shows a Done button');
+  await until(() => resumed(), 15000);
+  await sleep(2500);
+  await connect();
+  const isDone = await until(() => ev(id => { const s = JSON.parse(localStorage.getItem('wkplan.v1')); const d = new Date(); const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); return (s.done[k] || []).includes(id); }, id1), 10000);
+  check(!!isDone, 'tapping Done marks the task done in the app');
+  check(!notif('Test reminder'), 'the notification is cleared after Done');
+  shot('after-done');
+
+  step('Snooze');
+  const t2 = await addTaskSoon('Snooze test');
+  sh('input keyevent KEYCODE_HOME');
+  check(!!(await until(() => notif('Snooze test'), 300000, 3000)), 'notification "Snooze test" appears (' + t2 + ')');
+  const sn = await expandAndTap('Snooze test', /^snooze/i);
+  check(!!sn, 'notification shows a Snooze button', sn);
+  await until(() => resumed(), 15000);
+  await sleep(2500);
+  await connect();
+  const snoozed = await until(async () => (await pending()).find(x => x.id >= 300000000 && x.title === 'Snooze test'), 10000);
+  check(!!snoozed, 'Snooze sets a new reminder 10 minutes later', snoozed && snoozed.schedule);
+  check(!notif('Snooze test'), 'the notification is cleared after Snooze');
+
+  step('Restart keeps everything');
+  sh(`am force-stop ${PKG}`); await sleep(1000);
+  sh(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`); await sleep(4000);
+  await connect(); await sleep(1500);
+  check(await ev(() => JSON.parse(localStorage.getItem('wkplan.v1')).tasks.some(t => t.title === 'Test reminder')), 'tasks are still there after closing the app');
+  check(await ev(() => !document.getElementById('welcome').classList.contains('open')), 'welcome does not show again');
+  const again = await until(async () => (await pending()).filter(x => x.id < 300000000).length, 10000);
+  check(again >= expected, 'reminders set again after a restart (' + again + ')');
+
+  step('Google sign-in button');
+  await page.click('nav [data-view=settings]'); await sleep(600);
+  await page.click('#signInBtn');
+  await sleep(7000);
+  shot('sign-in');
+  console.log('  on screen: ' + nodes().filter(x => x.text).slice(0, 12).map(x => x.text).join(' | '));
+  check(!!appPid() && !/FATAL EXCEPTION/.test(sh('logcat -d -b crash')), 'sign-in does not crash the app');
+  if (!resumed()) { sh('input keyevent KEYCODE_BACK'); await sleep(2000); }
+  const fa = sh('logcat -d').split('\n').filter(l => /FirebaseAuth|Credential|GoogleId|capacitor-firebase/i.test(l)).slice(-8);
+  if (fa.length) console.log('  log:\n    ' + fa.join('\n    '));
+
+  step('Log check');
+  const crash = sh('logcat -d -b crash');
+  check(!/FATAL EXCEPTION/.test(crash), 'no crashes in the whole run', crash.slice(0, 2000));
+  const consoleErr = sh('logcat -d').split('\n').filter(l => /Capacitor\/Console.*(Error|Uncaught)/i.test(l) && !/accounts unavailable/.test(l));
+  if (consoleErr.length) console.log('  console errors:\n    ' + consoleErr.slice(0, 15).join('\n    '));
+
+  console.log(`\n${n - failed} of ${n} checks passed.`);
+  process.exit(failed ? 1 : 0);
+})().catch(e => { console.error(e); try { shot('error'); } catch (x) {} process.exit(1); });
