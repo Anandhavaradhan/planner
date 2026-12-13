@@ -50,8 +50,17 @@ function nodes() {
   return [];
 }
 const find = re => nodes().find(x => re.test(x.text) || re.test(x.desc));
+// A slow emulator sometimes shows "<some system app> isn't responding" on top of everything.
+// That is the emulator, not this app: answer "Wait" so the test can carry on.
+function dismissNotResponding() {
+  const all = nodes();
+  if (!all.some(x => /isn.t responding/i.test(x.text))) return false;
+  const w = all.find(x => /^wait$/i.test(x.text));
+  if (w) { console.log('  (closed an emulator "isn\'t responding" box: ' + (all.find(x => /isn.t responding/i.test(x.text)) || {}).text + ')'); sh(`input tap ${w.x} ${w.y}`); }
+  return !!w;
+}
 async function tapText(re, ms = 10000) {
-  const el = await until(() => find(re), ms, 700);
+  const el = await until(() => { dismissNotResponding(); return find(re); }, ms, 700);
   if (el) sh(`input tap ${el.x} ${el.y}`);
   return el;
 }
@@ -97,6 +106,7 @@ async function addTaskSoon(title) {
   return t;
 }
 async function expandAndTap(title, re) {
+  dismissNotResponding();
   sh('cmd statusbar expand-notifications');
   await sleep(1500);
   let btn = find(re);
@@ -140,6 +150,7 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
   step('Turn on reminders');
   if (sdk >= 33) {
     check(welcomeOpen, 'welcome asks to turn on reminders (Android 13 and newer)');
+    dismissNotResponding();
     await click('#wAllow');
     await sleep(1500); shot('permission-dialog');
     check(!!(await tapText(/^allow$/i)), 'Android asks for notification permission, and we tap Allow');
