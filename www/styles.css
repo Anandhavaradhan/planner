@@ -151,11 +151,15 @@ body::before{content:"";position:fixed;z-index:16;left:0;right:0;top:0;height:va
 /* ---------- Ideas ---------- */
 .page{padding-top:18px;padding-bottom:20px}
 .narrow{max-width:720px}
-.cats{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scrollbar-width:none}
-.cats::-webkit-scrollbar{display:none}
+.cats{display:flex;flex-wrap:wrap;gap:8px}
 .cats button{flex:none;display:flex;align-items:center;gap:8px;border-radius:999px;padding:0 16px;background:var(--card);border:1px solid var(--line);font-weight:800}
 .cats button::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--cc)}
 .cats button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.cats button.all::before{display:none}
+.ilist .ihead{grid-column:1/-1;background:none;box-shadow:none;border:0;padding:14px 2px 0}
+.ilist .ihead:first-child{padding-top:2px}
+.ilist .ihead h3{margin:0;font-size:19px;font-weight:900;display:flex;align-items:center;gap:10px}
+.ilist .ihead h3::before{content:"";width:12px;height:12px;border-radius:50%;background:var(--cc)}
 .ilist{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:10px;margin:14px 0 0;padding:0;list-style:none}
 .ilist li{background:var(--card);border-radius:18px;padding:12px 12px 12px 16px;display:flex;gap:10px;align-items:center;box-shadow:var(--shadow);border-left:5px solid var(--cc)}
 .ilist li div{flex:1}

@@ -315,13 +315,15 @@ function toggle(id, v){
 }
 
 /* ================= ideas ================= */
-let ideaCat = 'home';
+let ideaCat = 'all';   // start with every idea; the group buttons narrow it down
 function renderIdeas(){
- const C = cats();
+ const C = cats(), keys = ideaCat === 'all' || !IDEAS[ideaCat] ? Object.keys(IDEAS) : [ideaCat];
  $('ideaDay').textContent = DF[sel-1];
- $('cats').innerHTML = Object.keys(IDEAS).map(k => `<button type="button" data-cat="${k}" style="--cc:${C[k].c}" aria-pressed="${k===ideaCat}">${esc(C[k].n)}</button>`).join('');
+ $('cats').innerHTML = `<button type="button" data-cat="all" class="all" aria-pressed="${!IDEAS[ideaCat]}">All ideas</button>` +
+  Object.keys(IDEAS).map(k => `<button type="button" data-cat="${k}" style="--cc:${C[k].c}" aria-pressed="${k===ideaCat}">${esc(C[k].n)}</button>`).join('');
  const have = new Set(state.tasks.map(t => t.title.toLowerCase()));
- $('ilist').innerHTML = IDEAS[ideaCat].map(([t,tm],i) => `<li style="--cc:${C[ideaCat].c}"><div><b>${esc(t)}</b><span>Suggested ${fmt(tm)}${have.has(t.toLowerCase())?' · already in your plan':''}</span></div><button type="button" data-act="idea" data-i="${i}" aria-label="Add ${esc(t)}">Add</button></li>`).join('');
+ const item = (k, [t,tm], i) => `<li style="--cc:${C[k].c}"><div><b>${esc(t)}</b><span>Suggested ${fmt(tm)}${have.has(t.toLowerCase())?' · already in your plan':''}</span></div><button type="button" data-act="idea" data-ik="${k}" data-i="${i}" aria-label="Add ${esc(t)}">Add</button></li>`;
+ $('ilist').innerHTML = keys.map(k => (keys.length > 1 ? `<li class="ihead" style="--cc:${C[k].c}"><h3>${esc(C[k].n)}</h3></li>` : '') + IDEAS[k].map((x, i) => item(k, x, i)).join('')).join('');
  $('getApp').hidden = NATIVE || !/Android/i.test(navigator.userAgent);
 }
 
@@ -562,13 +564,13 @@ $('tUndo').onclick = () => { const f = tAction; tAction = null; $('toast').class
 document.addEventListener('click', e => {
  const b = e.target.closest('[data-act],[data-day],[data-cat]'); if (!b || b.closest('#setBody')) return;
  if (b.dataset.day) { sel = +b.dataset.day; renderPlan(); return; }
- if (b.dataset.cat) { ideaCat = b.dataset.cat; renderIdeas(); return; }
+ if (b.dataset.cat) { ideaCat = b.dataset.cat; renderIdeas(); window.scrollTo(0, 0); return; }
  const id = b.dataset.id, a = b.dataset.act;
  if (a === 'toggle') toggle(id);
  else if (a === 'edit') openEditor(state.tasks.find(t => t.id === id));
  else if (a === 'add') openEditor(null, {time:parts()[+b.dataset.slot].add, cat:'home', days:[sel]});
  else if (a === 'peek') { const s = +b.dataset.slot; peek[s] = !peek[s]; renderPlan(); }
- else if (a === 'idea') { const [t, tm] = IDEAS[ideaCat][+b.dataset.i]; openEditor(null, {title:t, time:tm, cat:ideaCat, days:[sel]}); }
+ else if (a === 'idea') { const k = b.dataset.ik, [t, tm] = IDEAS[k][+b.dataset.i]; openEditor(null, {title:t, time:tm, cat:k, days:[sel]}); }
 });
 
 /* ================= share the day's list (WhatsApp etc.) ================= */

@@ -134,8 +134,15 @@ const SAMPLE_MON = 11; // sample tasks on Monday
   step('Ideas');
   await page.click('nav [data-view=ideas]');
   check(await page.isVisible('#v-ideas'), 'Ideas opens');
+  check(await page.getAttribute('#cats [data-cat=all]', 'aria-pressed') === 'true', 'Ideas starts on "All ideas"');
+  check(await page.locator('#ilist [data-act=idea]').count() === 52 && await page.locator('#ilist .ihead').count() === 8, 'shows all 52 ideas under 8 group headings');
+  check(await page.evaluate(() => { const c = document.getElementById('cats'); return c.scrollWidth <= c.clientWidth + 1 && [...c.children].every(b => b.getBoundingClientRect().right <= innerWidth); }), 'every group button is visible without scrolling sideways');
+  await page.screenshot({ path: path.join(SHOTS, '02-ideas-all.png') });
+  await page.click('#ilist [data-ik="bills"][data-i="0"]');
+  check(await page.inputValue('#fTitle') === 'Pay electricity (EB) bill' && await page.getAttribute('#fCats [data-fc="bills"]', 'aria-pressed') === 'true', 'Add from the All list fills in the idea and its group');
+  await page.click('#mCancel');
   await page.click('#cats [data-cat="plants"]');
-  check(/Water the plants/.test(await page.textContent('#ilist')) && /already in your plan/.test(await page.textContent('#ilist')), 'plants ideas, marks ones already planned');
+  check(/Water the plants/.test(await page.textContent('#ilist')) && /already in your plan/.test(await page.textContent('#ilist')) && await page.locator('#ilist [data-act=idea]').count() === 5, 'tapping a group shows just that group, marking ones already planned');
   await page.click('#ilist [data-act=idea] >> nth=2');
   check(await page.inputValue('#fTitle') === 'Feed pets' && await page.inputValue('#fTime') === '08:00', 'Add fills in the idea');
   await page.click('#mSave');
