@@ -743,7 +743,7 @@ async function onAction(ev){
   setDoneKey(task.id, ymd(now()), true);
   sel = todayNum() || sel; go('plan'); toast('Marked done: ' + task.title);
  } else if (ev.actionId === 'snooze') {
-  try { await snooze(n); toast('Snoozed for ' + S.snooze + ' minutes'); } catch(e){}
+  try { await snooze(n); toast('Snoozed for ' + S.snooze + ' minutes'); } catch(e){ console.warn('snooze', e && e.message || e); toast('Could not snooze this reminder.'); }
  } else if (task) { sel = todayNum() || +ex.day || sel; go('plan'); }
  try { await LN.removeDeliveredNotifications({notifications:[n]}); } catch(e){}
 }

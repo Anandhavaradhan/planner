@@ -174,8 +174,11 @@ async function expandAndTap(title, re) {
   await click('nav [data-view=settings]'); await sleep(400);
   sh('input keyevent KEYCODE_BACK'); await sleep(800);
   check(await ev(() => !document.getElementById('v-plan').hidden), 'Back from Settings goes to the plan');
-  await click('#fab'); await sleep(500);
+  await click('#fab'); await sleep(800);
+  // a new task opens with the keyboard up; on Android the first Back only closes the keyboard
+  const kb = /mInputShown=true/.test(sh('dumpsys input_method'));
   sh('input keyevent KEYCODE_BACK'); await sleep(800);
+  if (kb && await ev(() => document.getElementById('modal').classList.contains('open'))) { console.log('  (first Back closed the keyboard)'); sh('input keyevent KEYCODE_BACK'); await sleep(800); }
   check(await ev(() => !document.getElementById('modal').classList.contains('open')), 'Back closes the task editor');
 
   step('A real reminder while the app is closed, then tap Done');
@@ -210,6 +213,11 @@ async function expandAndTap(title, re) {
   await connect();
   const snoozed = await until(async () => (await pending()).find(x => x.id >= 300000000 && x.title === 'Snooze test'), 10000);
   check(!!snoozed, 'Snooze sets a new reminder 10 minutes later', snoozed && snoozed.schedule);
+  if (!snoozed) {
+    console.log('  pending now: ' + JSON.stringify((await pending()).filter(x => x.id >= 300000000 || /Snooze/.test(x.title)).map(x => [x.id, x.title, x.schedule])));
+    console.log('  toast: ' + await ev(() => (document.getElementById('toast') || {}).textContent));
+    for (const l of sh('logcat -d').split('\n').filter(l => /LocalNotification|Capacitor\/Console|onNewIntent|NotificationAction|snooze/i.test(l)).slice(-25)) console.log('    ' + l);
+  }
   check(!notif('Snooze test'), 'the notification is cleared after Snooze');
 
   step('Restart keeps everything');
