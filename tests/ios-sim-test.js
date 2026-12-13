@@ -64,10 +64,6 @@ function launch() {
   run('xcrun', ['simctl', 'boot', UDID]);
   run('xcrun', ['simctl', 'bootstatus', UDID, '-b'], { must: true });
   run('xcrun', ['simctl', 'ui', UDID, 'appearance', 'light']);
-  // A web page inside an app is only shown to the accessibility tree (which AXe reads) when
-  // accessibility is switched on, as it is for VoiceOver or Xcode's UI tests.
-  for (const k of ['AccessibilityEnabled', 'ApplicationAccessibilityEnabled', 'AutomationEnabled'])
-    run('xcrun', ['simctl', 'spawn', UDID, 'defaults', 'write', 'com.apple.Accessibility', k, '-bool', 'true']);
 
   step('Install and first start');
   run('xcrun', ['simctl', 'install', UDID, APP], { must: true });
