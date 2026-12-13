@@ -44,7 +44,7 @@ assets/              icon sources (SVG) and the script that renders them to PNG
 
 - Run the website locally: `npm run serve`, then open http://localhost:8080.
 - Every push builds an APK (download it from the workflow run's **Artifacts**) and updates the website.
-- **Make a release:** bump `version` in `package.json`, commit, then `git tag v1.0.1 && git push origin v1.0.1`. The workflow attaches the APK to a GitHub Release, and installed apps offer the update.
+- **Make a release:** on GitHub open *Actions › Android APK › Run workflow*, type the new version (for example `1.0.1`, higher than the last one) and press *Run workflow*. Pushing a tag such as `v1.0.1` does the same. The APK is attached to a GitHub Release, and installed apps offer the update.
 - Capacitor 9 needs Node 24 or newer and Java 21.
 - `android/app/planner.keystore` signs every build with the same key, so updates install over older versions. It is only meant for these sideloaded builds; use a private key if you ever publish to the Play Store.
 
