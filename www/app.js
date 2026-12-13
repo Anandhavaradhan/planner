@@ -843,7 +843,22 @@ function markOffered(){
 }
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); pwaPrompt = e; if (!ANDROID_WEB) setTimeout(offerWhenReady, 1200); });
 addEventListener('appinstalled', () => { pwaPrompt = null; closeSheet('install'); });
-$('gApk').onclick = () => { ui.apkTapped = Date.now(); saveUi(); $('gSteps').hidden = false; $('gApk').textContent = 'Download again'; };
+$('gApk').onclick = async e => {
+ // Ask GitHub for the newest release's app file, so the download never depends on one exact name.
+ // If GitHub cannot be asked, the button's own link (the newest WeekdayPlanner.apk) is used.
+ e.preventDefault();
+ const btn = $('gApk'); let url = btn.href;
+ btn.textContent = 'Getting the app…';
+ try {
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 4000);
+  const r = await fetch('https://api.github.com/repos/' + REPO + '/releases/latest', {headers:{Accept:'application/vnd.github+json'}, signal:ctl.signal});
+  clearTimeout(t);
+  if (r.ok) { const rel = await r.json(), a = (rel.assets || []).filter(x => /\.apk$/i.test(x.name)).sort((x, y) => x.name.length - y.name.length)[0]; if (a) url = a.browser_download_url; }
+ } catch(err){}
+ ui.apkTapped = Date.now(); saveUi();
+ $('gSteps').hidden = false; btn.textContent = 'Download again';
+ location.href = url;
+};
 $('gPwaBtn').onclick = async () => { if (!pwaPrompt) return; pwaPrompt.prompt(); try { await pwaPrompt.userChoice; } catch(e){} pwaPrompt = null; closeSheet('install'); };
 $('gLater').onclick = () => closeSheet('install');
 $('getAppLink').onclick = openInstall;

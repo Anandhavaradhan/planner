@@ -307,16 +307,21 @@ const SAMPLE_MON = 11; // sample tasks on Monday
 
   step('"Get the app" pop-up');
   ({ ctx, page, errors } = await open({ install: true }));
-  await page.route('https://github.com/**', r => r.fulfill({ status: 200, headers: { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename=WeekdayPlanner.apk' }, body: 'apk' }));
+  await page.route('https://github.com/**', r => r.fulfill({ status: 200, headers: { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename=' + r.request().url().split('/').pop() }, body: 'apk' }));
+  let apiUp = true;
+  await page.route('https://api.github.com/**', r => apiUp ? r.fulfill({ contentType: 'application/json', body: JSON.stringify({ tag_name: 'v1.0.0', assets: [{ name: 'WeekdayPlanner-1.0.0.apk', browser_download_url: 'https://github.com/anandhavaradhan/planner/releases/download/v1.0.0/WeekdayPlanner-1.0.0.apk' }] }) }) : r.abort());
   check(!!(await page.waitForSelector('#install.open', { timeout: 4000 }).catch(() => null)), 'Android phone: the pop-up offers the app on the first visit');
   check(await page.isVisible('#gApk') && /^Install app$/.test((await page.textContent('#gApk')).trim()), 'it has an "Install app" button');
   check(await page.getAttribute('#gApk', 'href') === 'https://github.com/anandhavaradhan/planner/releases/latest/download/WeekdayPlanner.apk', 'the button downloads the real Android app (latest version)');
   check(await page.isHidden('#gIos') && await page.isHidden('#gSteps'), 'no iPhone steps on Android; no install steps until tapped');
   await shot(page, 'install-android');
   const [apkDl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('#gApk')]);
-  check(!!apkDl && /WeekdayPlanner\.apk$/.test(apkDl.suggestedFilename()), 'tapping it downloads WeekdayPlanner.apk', apkDl && apkDl.suggestedFilename());
+  check(!!apkDl && apkDl.suggestedFilename() === 'WeekdayPlanner-1.0.0.apk', 'tapping it downloads the newest published app, whatever its file is called', apkDl && apkDl.suggestedFilename());
   check(await page.isVisible('#gSteps') && /Open.*Install/s.test(await page.textContent('#gSteps')), 'then it shows how to finish: Open, then Install');
   await shot(page, 'install-android-steps');
+  apiUp = false;
+  const [apkDl2] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }).catch(() => null), page.click('#gApk')]);
+  check(!!apkDl2 && apkDl2.suggestedFilename() === 'WeekdayPlanner.apk', 'if GitHub cannot be asked, it still downloads WeekdayPlanner.apk', apkDl2 && apkDl2.suggestedFilename());
   await page.click('#gLater');
   check(await page.isHidden('#install'), '"Not now" closes it');
   await page.reload(); await page.waitForSelector('#tabs button'); await sleep(2200);
