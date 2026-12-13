@@ -6,6 +6,8 @@
 const { _android } = require('playwright');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
+const http = require('http');
+const os = require('os');
 const path = require('path');
 
 const APK = process.argv[2];
@@ -262,6 +264,38 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
   check(await ev(() => !document.getElementById('welcome').classList.contains('open')), 'welcome does not show again');
   const again = await until(async () => (await pending()).filter(x => x.id < 300000000).length, 10000);
   check(again >= expected, 'reminders set again after a restart (' + again + ')');
+
+  step('Live update: the app switches to a newer version of its screens by itself');
+  const zipName = fs.readdirSync(path.dirname(path.resolve(APK))).find(f => /^app-update-.*\.zip$/.test(f));
+  if (!check(!!zipName, 'the build comes with a live update package')) {} else {
+    // the same package, but saying it is version 9.9.9-test, served to the emulator over adb
+    const testZip = path.join(os.tmpdir(), 'update-test.zip');
+    execFileSync('python3', ['-c', `import sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(src) as a, zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as b:
+    for i in a.infolist():
+        data = a.read(i.filename)
+        if i.filename == 'version.js': data = b"window.APP_VERSION = '9.9.9-test';\n"
+        b.writestr(i, data)`, path.join(path.dirname(path.resolve(APK)), zipName), testZip]);
+    const server = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'application/zip' }); fs.createReadStream(testZip).pipe(r); });
+    await new Promise(r => server.listen(8765, '127.0.0.1', r));
+    adb('reverse', 'tcp:8765', 'tcp:8765');
+    const before = await ev(() => window.APP_VERSION);
+    const got = await ev(() => { const U = window.Capacitor.Plugins.CapacitorUpdater; return U.download({ url: 'http://localhost:8765/app-update.zip', version: '9.9.9-test' }).then(b => U.next({ id: b.id })).then(() => 'ok', e => 'error: ' + (e && e.message || e)); });
+    check(got === 'ok', 'the app downloads the update in the background', got);
+    key('HOME'); await sleep(3000);
+    sh(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`); await sleep(4000);
+    await connect(); await sleep(1500);
+    const after = await until(async () => { const v = await ev(() => window.APP_VERSION).catch(() => null); return v === '9.9.9-test' ? v : null; }, 15000);
+    check(after === '9.9.9-test', 'and switches to it the next time it is opened (' + before + ' → 9.9.9-test)', after || await ev(() => window.APP_VERSION).catch(e => String(e)));
+    check(await ev(() => JSON.parse(localStorage.getItem('wkplan.v1')).tasks.some(t => t.title === 'Test reminder')), 'tasks are all still there after the update');
+    check(await ev(() => document.querySelectorAll('#tabs button').length >= 5), 'the updated app works');
+    // back to the version that came with the app, for the rest of the test
+    await ev(() => window.Capacitor.Plugins.CapacitorUpdater.reset({ toLastSuccessful: false })).catch(() => {});
+    await sleep(4000); await connect(); await sleep(1000);
+    check(await ev(() => window.APP_VERSION) === before, 'and can go back to the version that came with the app');
+    server.close();
+  }
 
   step('Google sign-in button');
   await click('nav [data-view=settings]'); await sleep(600);

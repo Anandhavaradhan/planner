@@ -24,6 +24,10 @@ const brandOf = m => { m = String(m || '').toLowerCase(); return /oneplus/.test(
 const tipHtml = () => { const [name, how] = BATTERY_TIPS[BRAND]; return `<b>So reminders always ring on ${BRAND === 'other' ? 'time' : 'a ' + name + ' phone'}:</b> ${how}`; };
 const plugin = name => NATIVE && Cap.Plugins ? (Cap.Plugins[name] || null) : null;
 const Device = plugin('Device');
+const Updater = plugin('CapacitorUpdater');
+// Live updates: tell the updater straight away that this version of the app started fine.
+// (If a downloaded update ever fails to start, the app goes back to the version before it.)
+if (Updater) Updater.notifyAppReady().catch(() => {});
 const LN = plugin('LocalNotifications'), Prefs = plugin('Preferences'), Share = plugin('Share'), FS = plugin('Filesystem'), App = plugin('App');
 const VERSION = window.APP_VERSION || 'dev';
 const REPO = 'anandhavaradhan/planner';
@@ -806,28 +810,58 @@ async function setupNative(){
    else if (view !== 'plan') go('plan');
    else App.minimizeApp();
   });
-  App.addListener('resume', () => { renderView(); resched(); });
+  App.addListener('resume', () => { renderView(); resched(); checkUpdate(); });
  }
  const st = await remStatus();
  updRemUi(st);
  if (!st.ok && !ui.welcomed) showStep(1);
  resched();
+ updatedNotice();
  checkUpdate();
 }
 
-/* ================= app updates (Android): tell the user when a newer APK is on GitHub ================= */
+/* ================= app updates =================
+   Each release on GitHub carries the Android app, the iPhone app and app-update-X.Y.Z.zip (the
+   app's screens and features). When a release has the same first two numbers as the installed app
+   (1.1.0 → 1.1.4), the app downloads the zip quietly and switches to it the next time it is opened:
+   no taps needed. A release with new first numbers (1.1 → 1.2) changes the app's native parts, so
+   the app shows "A new version of the app is ready" with a Download button instead. */
 const newer = (a, b) => { const p = s => s.replace(/^v/, '').split(/[.-]/).slice(0,3).map(n => parseInt(n,10) || 0); const x = p(a), y = p(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
+const series = v => String(v || '').replace(/^v/, '').split(/[.-]/).slice(0,2).join('.');
+let updating = false;
 async function checkUpdate(){
- if (!/^\d+\.\d+\.\d+$/.test(VERSION)) return;   // only release builds check
+ if (!/^\d+\.\d+\.\d+$/.test(VERSION) || updating) return;   // only release builds check
+ updating = true;
  try {
-  if (Date.now() - (ui.lastUpdateCheck || 0) >= 6*3600e3) {
+  let installed = VERSION;   // the version of the installed app itself (not of a live update)
+  try { if (App && App.getInfo) installed = (await App.getInfo()).version || VERSION; } catch(e){}
+  if (Date.now() - (ui.lastUpdateCheck || 0) >= 3*3600e3) {
    const r = await fetch('https://api.github.com/repos/' + REPO + '/releases/latest', {headers:{Accept:'application/vnd.github+json'}});
    if (!r.ok) return;
-   const rel = await r.json(), apk = (rel.assets || []).find(a => (IOS ? /\.ipa$/i : /\.apk$/i).test(a.name));
-   Object.assign(ui, {lastUpdateCheck:Date.now(), updateTag:rel.tag_name, updateUrl:apk ? apk.browser_download_url : rel.html_url}); saveUi();
+   const rel = await r.json(), assets = rel.assets || [];
+   const pkg = assets.filter(a => (IOS ? /\.ipa$/i : /\.apk$/i).test(a.name)).sort((a, b) => a.name.length - b.name.length)[0];
+   const web = assets.find(a => /^app-update-\d+\.\d+\.\d+\.zip$/.test(a.name));
+   Object.assign(ui, {lastUpdateCheck:Date.now(), updateTag:rel.tag_name, updateUrl:pkg ? pkg.browser_download_url : rel.html_url, webUrl:web ? web.browser_download_url : ''}); saveUi();
   }
-  if (ui.updateTag && newer(ui.updateTag, VERSION)) toast('A new version of the app is ready.', {label:'Download', ms:15000, onClick:() => { location.href = ui.updateUrl; }});
- } catch(e){}
+  const tag = ui.updateTag;
+  if (!tag || !newer(tag, VERSION)) return;
+  const tries = (ui.liveTries || {})[tag] || 0;
+  if (Updater && ui.webUrl && series(tag) === series(installed) && tries < 2) {
+   if (ui.liveReady === tag) return;   // already downloaded; it switches on when the app is next opened
+   ui.liveTries = {[tag]: tries + 1}; saveUi();
+   const b = await Updater.download({url:ui.webUrl, version:tag.replace(/^v/, '')});
+   await Updater.next({id:b.id});
+   ui.liveReady = tag; saveUi();
+   return;
+  }
+  toast('A new version of the app is ready.', {label:'Download', ms:15000, onClick:() => { location.href = ui.updateUrl; }});
+ } catch(e){ console.warn('update check', e && e.message || e); }
+ finally { updating = false; }
+}
+function updatedNotice(){
+ if (!NATIVE) return;
+ if (ui.ranVersion && ui.ranVersion !== VERSION && newer(VERSION, ui.ranVersion)) setTimeout(() => toast('The app was updated to version ' + VERSION + '.', {ms:6000}), 1200);
+ if (ui.ranVersion !== VERSION) { ui.ranVersion = VERSION; ui.liveReady = null; saveUi(); }
 }
 
 /* ================= "Get the app" pop-up (website only) =================

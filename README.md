@@ -17,13 +17,13 @@ It comes in two forms, built from the same code:
 ## Install the Android app (phone or tablet)
 
 1. On the phone or tablet, open **https://github.com/anandhavaradhan/planner/releases/latest**.
-2. Under **Assets**, tap **WeekdayPlanner-x.y.z.apk**. It downloads.
+2. Under **Assets**, tap **WeekdayPlanner.apk**. It downloads. (Or open the website on the phone and tap **Install app**.)
 3. Open the downloaded file. If Android asks, allow your browser (Chrome or Samsung Internet) to **install unknown apps**, then go back and tap **Install**.
 4. Open **Weekday Planner**. Tap **Turn on reminders**, then **Allow**.
 
-**Samsung tip:** so the phone never silences reminders, open *Settings › Apps › Weekday Planner › Battery* and choose **Unrestricted**.
+**Battery tip:** so the phone never silences reminders, let the app run in the background. On Samsung: *Settings › Apps › Weekday Planner › Battery › Unrestricted*. On OnePlus: *Settings › Apps › App management › Weekday Planner › Battery usage* and turn on **Allow background activity**. The app shows the steps for its own phone in *Settings › Reminders*.
 
-**Updating:** when a new version is out, the app shows *A new version of the app is ready* with a **Download** button. Install it over the old one. The plan and reminders are kept.
+**Updating:** from version 1.1.0 the app updates itself. Small updates (1.1.1, 1.1.2, …) download quietly and are used the next time the app is opened; nothing needs tapping. A bigger update (1.2.0) shows *A new version of the app is ready* with a **Download** button: install it over the old one. The plan and reminders are always kept.
 
 ## Install the iPhone or iPad app
 
@@ -61,6 +61,7 @@ assets/              icon sources (SVG) and the script that renders them to PNG
 - Every push builds the APK and the iPhone `.ipa`, runs all the tests (website, pretend phone, Android emulators, iPhone simulator) and updates the website.
 - Run the quick tests locally with Playwright: `node tests/web-test.js` and `node tests/sim-test.js`.
 - **Make a release:** on GitHub open *Actions › Apps (Android and iPhone) › Run workflow*, type the new version (for example `1.0.1`, higher than the last one) and press *Run workflow*. Pushing a tag such as `v1.0.1` does the same. A release is published only when every test passes. The APK and `.ipa` are attached to a GitHub Release; Android apps offer the update, and SideStore shows it on iPhones.
+- **Live updates:** each release also carries `app-update-X.Y.Z.zip` (the `www` folder). Installed apps of the same X.Y series download it by themselves and switch to it on the next start (Capgo updater, no Capgo server: it reads the GitHub release). So a patch release (X.Y.Z with Z > 0) must change only `www`; the release job refuses it if native code or plugins changed since X.Y.0. Release such changes as X.(Y+1).0, which installed apps offer as a download.
 - Capacitor 9 needs Node 24 or newer and Java 21.
 - `android/app/planner.keystore` signs every build with the same key, so updates install over older versions. It is only meant for these sideloaded builds; use a private key if you ever publish to the Play Store.
 

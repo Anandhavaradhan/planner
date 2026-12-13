@@ -56,7 +56,8 @@ function fakeCapacitor(init) {
     Share: { share: async a => rec('share', a) },
     Device: { getInfo: async () => ({ manufacturer: cfg.maker || 'Google', platform: cfg.platform || 'android' }) },
     Filesystem: { writeFile: async a => { rec('writeFile', { path: a.path, data: a.data }); return { uri: 'file:///cache/' + a.path }; } },
-    App: { addListener, minimizeApp: async () => rec('minimizeApp') },
+    App: { addListener, minimizeApp: async () => rec('minimizeApp'), getInfo: async () => ({ version: cfg.nativeVersion || window.APP_VERSION, build: '1' }) },
+    CapacitorUpdater: { notifyAppReady: async () => { rec('notifyAppReady'); return {}; }, download: async a => { rec('download', a); return { id: 'bundle-' + a.version, version: a.version }; }, next: async a => { rec('next', a); return { id: a.id }; } },
     FirebaseAuthentication: cfg.noFA ? undefined : {
       signInWithGoogle: async () => { rec('signInWithGoogle'); if (cfg.cancel) throw new Error('The user canceled the sign-in flow.'); return { credential: { idToken: 'tok-' + cfg.acct } }; },
       signOut: async () => rec('FA.signOut')
@@ -104,9 +105,10 @@ let URL_, browser;
 async function deliver(p) {
   for (const pg of SUBS.get(p) || []) pg.evaluate(([p, j]) => window.__deliver && window.__deliver(p, j), [p, DB[p] || null]).catch(() => {});
 }
-async function device(name, { native = false, cfg = {}, acct = 'asha', time = '2026-12-14T09:00:00', mobile = true, version, init, initArg } = {}) {
+async function device(name, { native = false, cfg = {}, acct = 'asha', time = '2026-12-14T09:00:00', mobile = true, version, init, initArg, api } = {}) {
   const ctx = await browser.newContext(mobile ? devices['Pixel 7'] : { viewport: { width: 1280, height: 800 } });
   await ctx.route('**/vendor/firebase.js', r => r.fulfill({ contentType: 'text/javascript', body: FAKE_FIREBASE }));
+  if (api) await ctx.route('https://api.github.com/**', r => r.fulfill({ contentType: 'application/json', body: api }));
   if (version) await ctx.route('**/version.js', r => r.fulfill({ contentType: 'text/javascript', body: `window.APP_VERSION='${version}';` }));
   await ctx.exposeBinding('__srvSet', async ({ page }, p, json) => { await sleep(40); DB[p] = json; setTimeout(() => deliver(p), 20); });
   await ctx.exposeBinding('__srvSub', async ({ page }, p) => { if (!SUBS.has(p)) SUBS.set(p, new Set()); SUBS.get(p).add(page); setTimeout(() => page.evaluate(([p, j]) => window.__deliver && window.__deliver(p, j), [p, DB[p] || null]).catch(() => {}), 60); });
@@ -272,6 +274,28 @@ async function addTask(p, title, time, days = [1], extra = {}) {
     if (maker === 'OnePlus') check(/OnePlus phone:.*App management.*Allow background activity/.test(await D.textContent('#wTip')), 'and so does the welcome screen');
     await D.context().close();
   }
+
+  step('Live updates (quiet, no taps)');
+  const rel = (tag, zip = true) => JSON.stringify({ tag_name: tag, html_url: 'x', assets: [{ name: 'WeekdayPlanner-' + tag.slice(1) + '.apk', browser_download_url: 'https://example.com/a.apk' }, { name: 'WeekdayPlanner.apk', browser_download_url: 'https://example.com/WeekdayPlanner.apk' }].concat(zip ? [{ name: 'app-update-' + tag.slice(1) + '.zip', browser_download_url: 'https://example.com/app-update-' + tag.slice(1) + '.zip' }] : []) });
+  let L = await device('L', { native: true, cfg: { perm: 'granted' }, version: '1.1.0', api: rel('v1.1.3') });
+  await until(async () => (await calls(L, 'next')).length, 5000);
+  check((await calls(L, 'notifyAppReady')).length >= 1, 'the app tells the updater it started fine');
+  const dl = (await calls(L, 'download'))[0];
+  check(dl && dl.url === 'https://example.com/app-update-1.1.3.zip' && dl.version === '1.1.3', 'app 1.1.0 quietly downloads the 1.1.3 update', dl || await L.evaluate(() => [localStorage.getItem('wkplan.v1.ui'), window.APP_VERSION, window.__calls.map(c => c[0]).join()]));
+  check((await calls(L, 'next'))[0]?.id === 'bundle-1.1.3', 'and sets it to switch on the next time the app opens');
+  check(!/new version/.test(await L.textContent('#tMsg')), 'no "Download" message for a quiet update');
+  await L.reload(); await L.waitForSelector('#tabs button'); await sleep(800);
+  check((await calls(L, 'download')).length === 0, 'it does not download the same update twice');
+  await L.context().close();
+  L = await device('L2', { native: true, cfg: { perm: 'granted', nativeVersion: '1.1.0' }, version: '1.1.3', api: rel('v1.1.3'), init: () => { if (!localStorage.getItem('wkplan.v1.ui')) localStorage.setItem('wkplan.v1.ui', JSON.stringify({ ranVersion: '1.1.0', welcomed: true })); } });
+  await until(async () => /updated to version 1\.1\.3/.test(await L.textContent('#tMsg')), 4000);
+  check(/updated to version 1\.1\.3/.test(await L.textContent('#tMsg')), 'after switching, it says "The app was updated to version 1.1.3"', await L.textContent('#tMsg'));
+  await L.context().close();
+  L = await device('L3', { native: true, cfg: { perm: 'granted' }, version: '1.1.0', api: rel('v1.2.0') });
+  await until(async () => /new version/.test(await L.textContent('#tMsg')), 5000);
+  check(/new version/.test(await L.textContent('#tMsg')) && (await calls(L, 'download')).length === 0, 'a bigger update (1.1 → 1.2) needs the new app: "Download", no quiet update');
+  check(L.errors.length === 0, 'no errors', L.errors);
+  await L.context().close();
 
   step('App update notice');
   let U = await device('U', { native: true, cfg: { perm: 'granted' }, version: '1.0.0' });
