@@ -158,12 +158,18 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
   if (sdk >= 33) {
     check(welcomeOpen, 'welcome asks to turn on reminders (Android 13 and newer)');
     dismissNotResponding();
+    await ev(() => { window.__resumes = 0; window.Capacitor.Plugins.App.addListener('resume', () => window.__resumes++); });
     await click('#wAllow');
     await sleep(1500); shot('permission-dialog');
     check(!!(await tapText(/^allow$/i)), 'Android asks for notification permission, and we tap Allow');
     const stepShown = await until(() => ev(() => document.getElementById('welcome').classList.contains('open') ? ['wStep1', 'wStep2', 'wStep3'].find(id => !document.getElementById(id).hidden) : 'closed: ' + document.getElementById('tMsg').textContent), 20000, 500);
     await sleep(1000);
     const finalStep = await ev(() => document.getElementById('welcome').classList.contains('open') ? ['wStep1', 'wStep2', 'wStep3'].find(id => !document.getElementById(id).hidden) : 'closed: ' + document.getElementById('tMsg').textContent);
+    if (finalStep !== 'wStep3') {   // what does the app see? (is the link to Android still answering?)
+      const seen = await ev(() => Promise.race([window.Capacitor.Plugins.LocalNotifications.checkPermissions().then(p => p.display), new Promise(r => setTimeout(() => r('no answer in 5 s'), 5000))]).then(perm => ({ perm, resumes: window.__resumes, remBtn: document.getElementById('remBtn').textContent }))).catch(e => String(e));
+      console.log('  app sees: ' + JSON.stringify(seen));
+      console.log('  log:\n    ' + sh('logcat -d -t 400').split('\n').filter(l => /Capacitor|LocalNotif|Permission|CapgoUpdater|chromium/i.test(l)).slice(-40).join('\n    '));
+    }
     check(finalStep === 'wStep3', 'welcome reaches "All set" (exact alarms allowed)', [stepShown, finalStep]);
     check(/So reminders always ring/.test(await ev(() => document.getElementById('wTip').textContent)), 'it shows how to keep reminders ringing on this make of phone', await ev(() => document.getElementById('wTip').textContent));
     shot('welcome-done');

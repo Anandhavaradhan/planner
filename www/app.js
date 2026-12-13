@@ -775,8 +775,19 @@ async function onAction(ev){
 function showStep(n){ ['wStep1','wStep2','wStep3'].forEach((id,i) => $(id).hidden = i !== n-1); openSheet('welcome'); }
 async function reminderFlow(){ const st = await remStatus(); showStep(!st.ok ? 1 : st.exact !== 'granted' ? 2 : 3); }
 function finishWelcome(){ closeSheet('welcome'); ui.welcomed = true; saveUi(); resched(); if (view === 'settings') renderSettings(); }
+const waitingOnStep1 = () => $('welcome').classList.contains('open') && !$('wStep1').hidden;
 $('wAllow').onclick = async () => {
- try { await LN.requestPermissions(); } catch(e){ console.warn('permission request', e); }
+ const asked = LN.requestPermissions().catch(e => console.warn('permission request', e));
+ // Some phones are slow to pass on the answer (or lose it): also look for ourselves every second.
+ const seen = (async () => {
+  for (let i = 0; i < 120; i++) {
+   await new Promise(r => setTimeout(r, 1000));
+   if (!waitingOnStep1() || (await remStatus()).ok) return;
+  }
+  return new Promise(() => {});
+ })();
+ await Promise.race([asked, seen]);
+ if (!waitingOnStep1()) return;   // already moved on
  // ask Android what was actually allowed, rather than trusting the dialog's answer
  let st = await remStatus();
  if (!st.ok) { await new Promise(r => setTimeout(r, 600)); st = await remStatus(); }
@@ -789,9 +800,9 @@ $('wAllow').onclick = async () => {
 };
 // Back from Android's permission dialog: if the answer is slow to arrive, move on anyway once reminders are allowed.
 async function welcomeCatchUp(){
- if (!$('welcome').classList.contains('open') || $('wStep1').hidden) return;
+ if (!waitingOnStep1()) return;
  await new Promise(r => setTimeout(r, 1500));
- if (!$('welcome').classList.contains('open') || $('wStep1').hidden) return;
+ if (!waitingOnStep1()) return;
  const st = await remStatus();
  if (st.ok) showStep(st.exact !== 'granted' ? 2 : 3);
 }

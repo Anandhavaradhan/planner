@@ -266,8 +266,14 @@ async function addTask(p, title, time, days = [1], extra = {}) {
   R = await device('R3', { native: true, cfg: { slowAnswer: true } });
   await R.click('#wAllow'); await sleep(500);
   check(await R.isVisible('#wStep1'), 'slow phone: Android has not answered yet, welcome waits');
+  await sleep(1500);
+  check(await R.isVisible('#wStep3') && (await pend(R)).length > 0, 'the app sees reminders are allowed by itself and moves on to All set, reminders set');
+  await R.context().close();
+  R = await device('R4', { native: true, cfg: { slowAnswer: true, answer: 'denied' } });
+  await R.click('#wAllow'); await sleep(2500);
+  check(await R.isVisible('#wStep1') && (await pend(R)).length === 0, 'slow phone, refused: welcome stays, nothing set');
   await R.evaluate(() => window.__fire('resume')); await sleep(2200);
-  check(await R.isVisible('#wStep3') && (await pend(R)).length > 0, 'back from the permission dialog: moves on to All set by itself, reminders set');
+  check(await R.isVisible('#wStep1'), 'and coming back to the app does not pretend reminders are on');
   await R.context().close();
 
   step('Battery tips by make of phone');
