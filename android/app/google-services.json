@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "15586961921",
+    "project_id": "weekday-planner-a79b6",
+    "storage_bucket": "weekday-planner-a79b6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:15586961921:android:9ed26a6b6a7137d7e46e00",
+        "android_client_info": {
+          "package_name": "io.github.anandhavaradhan.weekdayplanner"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "15586961921-i21gjmrr1d6iv6tgmi282n249k0p22dg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "io.github.anandhavaradhan.weekdayplanner",
+            "certificate_hash": "13d226bfab648cf1676c71e8154ba72328041ca6"
+          }
+        },
+        {
+          "client_id": "15586961921-vmt1bn21103ubilk1ui66rqdsrunnh56.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBFG1aG9DAVWaF52r57Wg1pylWMI3zI4io"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "15586961921-vmt1bn21103ubilk1ui66rqdsrunnh56.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
