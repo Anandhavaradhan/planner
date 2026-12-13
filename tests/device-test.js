@@ -203,22 +203,28 @@ async function expandAndTap(title, re) {
   shot('after-done');
 
   step('Snooze');
-  const t2 = await addTaskSoon('Snooze test');
+  const t2 = await addTaskSoon('Call the bank');
   sh('input keyevent KEYCODE_HOME');
-  check(!!(await until(() => notif('Snooze test'), 300000, 3000)), 'notification "Snooze test" appears (' + t2 + ')');
-  const sn = await expandAndTap('Snooze test', /^snooze/i);
+  check(!!(await until(() => notif('Call the bank'), 300000, 3000)), 'notification "Call the bank" appears (' + t2 + ')');
+  const sn = await expandAndTap('Call the bank', /^snooze \d+ min$/i);
   check(!!sn, 'notification shows a Snooze button', sn);
   await until(() => resumed(), 15000);
   await sleep(2500);
   await connect();
-  const snoozed = await until(async () => (await pending()).find(x => x.id >= 300000000 && x.title === 'Snooze test'), 10000);
+  const snoozed = await until(async () => (await pending()).find(x => x.id >= 300000000 && x.title === 'Call the bank'), 10000);
   check(!!snoozed, 'Snooze sets a new reminder 10 minutes later', snoozed && snoozed.schedule);
+  if (snoozed) {
+    const at = new Date(snoozed.schedule.at), devNow = await ev(() => Date.now()), mins = (at - devNow) / 60000;
+    if (isNaN(mins)) console.log('  snoozed until: ' + snoozed.schedule.at);
+    else check(mins > 7 && mins < 11, 'the snoozed reminder is about 10 minutes away', Math.round(mins * 10) / 10);
+  }
+  check(/Snoozed for 10 minutes/.test(await ev(() => document.getElementById('tMsg').textContent)), 'the app says "Snoozed for 10 minutes"');
   if (!snoozed) {
     console.log('  pending now: ' + JSON.stringify((await pending()).filter(x => x.id >= 300000000 || /Snooze/.test(x.title)).map(x => [x.id, x.title, x.schedule])));
     console.log('  toast: ' + await ev(() => (document.getElementById('toast') || {}).textContent));
-    for (const l of sh('logcat -d').split('\n').filter(l => /LocalNotification|Capacitor\/Console|onNewIntent|NotificationAction|snooze/i.test(l)).slice(-25)) console.log('    ' + l);
+    for (const l of sh('logcat -d').split('\n').filter(l => /ActionPerformed|methodName: schedule|Capacitor\/Console.*(snooze|warn|error)|LocalNotification received/i.test(l)).slice(-25)) console.log('    ' + l);
   }
-  check(!notif('Snooze test'), 'the notification is cleared after Snooze');
+  check(!notif('Call the bank'), 'the notification is cleared after Snooze');
 
   step('Restart keeps everything');
   sh(`am force-stop ${PKG}`); await sleep(1000);
