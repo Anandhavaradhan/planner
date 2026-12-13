@@ -20,6 +20,7 @@ const check = (ok, what, extra) => { n++; if (ok) console.log('  PASS ' + what);
 const step = s => console.log('\n## ' + s);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SHOTS = path.join(__dirname, 'shots-web'); fs.mkdirSync(SHOTS, { recursive: true });
+const shot = (page, name) => page.screenshot({ path: path.join(SHOTS, name + '.png') });
 
 const MON = '2026-12-14T09:00:00', SUN = '2026-12-13T10:00:00';
 let URL_, browser;
@@ -32,6 +33,8 @@ async function open(opts = {}) {
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|ERR_|net::|apis\.google\.com|gstatic/i.test(m.text())) errors.push(m.text()); });
   page.on('dialog', d => d.accept());
   await page.clock.setFixedTime(new Date(opts.time || MON));
+  // the "Get the app" pop-up has its own checks; keep it out of the way elsewhere
+  if (!opts.install) await page.addInitScript(() => { if (!localStorage.getItem('wkplan.v1.ui')) localStorage.setItem('wkplan.v1.ui', JSON.stringify({ hasApp: true })); });
   if (opts.init) await page.addInitScript(opts.init);
   if (opts.noFirebase) await page.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = null;' }));
   await page.goto(URL_);
@@ -299,6 +302,51 @@ const SAMPLE_MON = 11; // sample tasks on Monday
   check(await page.locator('#signInBtn').count() === 0, 'no Account section');
   await page.click('nav [data-view=plan]');
   check(await page.locator('#slots .task').count() === 1 && await page.textContent('#stDone') === '1/1', 'older saved plans still load');
+  check(errors.length === 0, 'no errors', errors);
+  await ctx.close();
+
+  step('"Get the app" pop-up');
+  ({ ctx, page, errors } = await open({ install: true }));
+  await page.route('https://github.com/**', r => r.fulfill({ status: 200, headers: { 'Content-Type': 'application/vnd.android.package-archive', 'Content-Disposition': 'attachment; filename=WeekdayPlanner.apk' }, body: 'apk' }));
+  check(!!(await page.waitForSelector('#install.open', { timeout: 4000 }).catch(() => null)), 'Android phone: the pop-up offers the app on the first visit');
+  check(await page.isVisible('#gApk') && /^Install app$/.test((await page.textContent('#gApk')).trim()), 'it has an "Install app" button');
+  check(await page.getAttribute('#gApk', 'href') === 'https://github.com/anandhavaradhan/planner/releases/latest/download/WeekdayPlanner.apk', 'the button downloads the real Android app (latest version)');
+  check(await page.isHidden('#gIos') && await page.isHidden('#gSteps'), 'no iPhone steps on Android; no install steps until tapped');
+  await shot(page, 'install-android');
+  const [apkDl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('#gApk')]);
+  check(!!apkDl && /WeekdayPlanner\.apk$/.test(apkDl.suggestedFilename()), 'tapping it downloads WeekdayPlanner.apk', apkDl && apkDl.suggestedFilename());
+  check(await page.isVisible('#gSteps') && /Open.*Install/s.test(await page.textContent('#gSteps')), 'then it shows how to finish: Open, then Install');
+  await shot(page, 'install-android-steps');
+  await page.click('#gLater');
+  check(await page.isHidden('#install'), '"Not now" closes it');
+  await page.reload(); await page.waitForSelector('#tabs button'); await sleep(2200);
+  check(!(await page.evaluate(() => document.getElementById('install').classList.contains('open'))), 'after "Not now" it does not pop up again straight away');
+  await page.click('nav [data-view=settings]');
+  await page.click('#getAppBtn');
+  check(await page.evaluate(() => document.getElementById('install').classList.contains('open')), 'Settings › Get the app opens it again');
+  await page.click('#gNever');
+  await page.evaluate(() => localStorage.setItem('wkplan.v1.ui', JSON.stringify({ ...JSON.parse(localStorage.getItem('wkplan.v1.ui')), installLater: 0 })));
+  await page.reload(); await page.waitForSelector('#tabs button'); await sleep(2200);
+  check(!(await page.evaluate(() => document.getElementById('install').classList.contains('open'))), '"I already have the app" stops the pop-up');
+  await page.click('nav [data-view=ideas]');
+  check(await page.isVisible('#getAppLink'), 'Ideas still has a "Get the app" link');
+  check(errors.length === 0, 'no errors', errors);
+  await ctx.close();
+
+  ({ ctx, page, errors } = await open({ install: true, device: devices['iPhone 13'] }));
+  check(!!(await page.waitForSelector('#install.open', { timeout: 4000 }).catch(() => null)), 'iPhone: the pop-up shows on the first visit');
+  check(await page.isVisible('#gIos') && /Add to Home Screen/.test(await page.textContent('#gIos')) && await page.isHidden('#gApk'), 'it explains Share › Add to Home Screen (no Android download)');
+  await shot(page, 'install-iphone');
+  check(errors.length === 0, 'no errors', errors);
+  await ctx.close();
+
+  ({ ctx, page, errors } = await open({ install: true, device: devices['Desktop Chrome'] }));
+  await sleep(2200);
+  check(!(await page.evaluate(() => document.getElementById('install').classList.contains('open'))), 'computer: no pop-up unless the browser offers to install');
+  await page.evaluate(() => { const e = new Event('beforeinstallprompt'); e.prompt = () => { window.__prompted = true; }; e.userChoice = Promise.resolve({ outcome: 'accepted' }); dispatchEvent(e); });
+  check(!!(await page.waitForSelector('#install.open', { timeout: 4000 }).catch(() => null)) && await page.isVisible('#gPwaBtn'), 'when the browser offers it, the pop-up shows "Install app"');
+  await page.click('#gPwaBtn');
+  check(await page.evaluate(() => window.__prompted === true) && await page.isHidden('#install'), '"Install app" opens the browser\'s own install');
   check(errors.length === 0, 'no errors', errors);
   await ctx.close();
 

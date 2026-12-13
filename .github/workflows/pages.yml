@@ -3,7 +3,7 @@ name: Website (GitHub Pages)
 on:
   push:
     branches: [main, 'claude/**']
-    paths: ['www/**', '.github/workflows/pages.yml']
+    paths: ['www/**', 'index.html', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -29,6 +29,9 @@ jobs:
           echo "window.APP_VERSION = '$V';" > www/version.js
           # New cache name on every deploy so phones pick up the update.
           sed -i "s/const CACHE = 'wkplan-v1'/const CACHE = 'wkplan-${GITHUB_SHA::8}'/" www/sw.js
+          # Old links to .../planner/www/ open the planner too.
+          mkdir -p www/www
+          printf '%s\n' '<!DOCTYPE html><meta charset="utf-8"><title>Weekday Planner</title><script>location.replace("../" + location.search + location.hash)</script><meta http-equiv="refresh" content="0; url=../"><a href="../">Open the planner</a>' > www/www/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

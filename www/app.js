@@ -324,7 +324,7 @@ function renderIdeas(){
  const have = new Set(state.tasks.map(t => t.title.toLowerCase()));
  const item = (k, [t,tm], i) => `<li style="--cc:${C[k].c}"><div><b>${esc(t)}</b><span>Suggested ${fmt(tm)}${have.has(t.toLowerCase())?' · already in your plan':''}</span></div><button type="button" data-act="idea" data-ik="${k}" data-i="${i}" aria-label="Add ${esc(t)}">Add</button></li>`;
  $('ilist').innerHTML = keys.map(k => (keys.length > 1 ? `<li class="ihead" style="--cc:${C[k].c}"><h3>${esc(C[k].n)}</h3></li>` : '') + IDEAS[k].map((x, i) => item(k, x, i)).join('')).join('');
- $('getApp').hidden = NATIVE || !/Android/i.test(navigator.userAgent);
+ $('getApp').hidden = NATIVE || STANDALONE;
 }
 
 /* ================= progress ================= */
@@ -431,6 +431,7 @@ ${accountHtml()}
  </div>
 
  <div class="sec"><h4>Backup and sharing</h4>
+  ${NATIVE || STANDALONE ? '' : `<button type="button" class="sbtn" id="getAppBtn"><div><b>Get the app</b><span>${ANDROID_WEB ? 'Install the Android app, so reminders ring even when the screen is off.' : 'Put the planner on your home screen, like an app.'}</span></div></button>`}
   <button type="button" class="sbtn" id="expBtn"><div><b>Save a backup</b><span>A small file with your tasks and settings. Keep it safe, or send it to another phone or a relative.</span></div></button>
   <button type="button" class="sbtn" id="impBtn"><div><b>Load a backup</b><span>Replace this plan with one from a backup file.</span></div></button>
  </div>
@@ -439,7 +440,7 @@ ${accountHtml()}
   <button type="button" class="sbtn" id="resetLook"><div><b>Reset look and settings</b><span>Back to the original colours and options. Your tasks stay.</span></div></button>
   <button type="button" class="sbtn warn" id="resetBtn"><div><b>Start again with the sample plan</b><span>Removes your own tasks. Save a backup first if unsure.</span></div></button>
  </div>
- <p class="sver">${esc(S.title||'Weekday Planner')} ${esc(VERSION)} · ${NATIVE?'Android app':'website'} · <a href="https://github.com/${REPO}" rel="noopener">About</a></p>`;
+ <p class="sver">${esc(S.title||'Weekday Planner')} ${esc(VERSION)} · ${NATIVE?(IOS?'iPhone app':'Android app'):'website'} · <a href="https://github.com/${REPO}" rel="noopener">About</a></p>`;
  if (NATIVE) remStatus().then(async s => {
   let txt = s.text;
   if (s.ok) { try { await reschedQ; const c = ((await LN.getPending()).notifications || []).filter(n => n.id < SNOOZE_BASE).length; txt += ' ' + c + ' reminder' + (c === 1 ? '' : 's') + ' set.'; } catch(e){} }
@@ -473,6 +474,7 @@ sb.addEventListener('click', async e => {
  else if (b.id === 'signInBtn') signIn();
  else if (b.id === 'signOutBtn') signOutNow();
  else if (b.id === 'expBtn') exportBackup();
+ else if (b.id === 'getAppBtn') openInstall();
  else if (b.id === 'impBtn') { $('impFile').value = ''; $('impFile').click(); }
  else if (b.id === 'resetLook') { if (confirm('Reset the look and settings? Your tasks stay.')) { const keepCats = S.cats; S = copy(DEF); S.cats = Object.fromEntries(Object.entries(keepCats).filter(([,v]) => v.custom)); commit(); toast('Settings reset'); } }
  else if (b.id === 'resetBtn') { if (confirm('Start again with the sample plan? Your own tasks will be removed.')) { state = sample(); persist(); resched(); $('sampleNote').hidden = false; toast('Sample plan restored'); go('plan'); } }
@@ -806,6 +808,35 @@ async function checkUpdate(){
  } catch(e){}
 }
 
+/* ================= "Get the app" pop-up (website only) =================
+   Android: downloads the real app (Android then asks the person to confirm the install).
+   iPhone and iPad: how to add the planner to the Home Screen.
+   Computers and other browsers: the browser's own install, when it offers one. */
+const ANDROID_WEB = !NATIVE && /Android/i.test(navigator.userAgent);
+const IOS_WEB = !NATIVE && (/iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+const STANDALONE = !NATIVE && ((window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true);
+let pwaPrompt = null;
+function openInstall(){
+ const pwa = !ANDROID_WEB && !IOS_WEB && !!pwaPrompt;
+ $('gAndroid').hidden = !ANDROID_WEB; $('gIos').hidden = !IOS_WEB; $('gPwa').hidden = !pwa;
+ $('gOther').hidden = ANDROID_WEB || IOS_WEB || pwa;
+ $('gSteps').hidden = !ui.apkTapped;
+ openSheet('install');
+}
+function maybeOfferInstall(){
+ if (NATIVE || STANDALONE || ui.hasApp || Date.now() - (ui.installLater || 0) < 3*864e5) return;
+ if (!ANDROID_WEB && !IOS_WEB && !pwaPrompt) return;
+ if (openSheets().length) return;
+ openInstall();
+}
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); pwaPrompt = e; if (!ANDROID_WEB) setTimeout(maybeOfferInstall, 1200); });
+addEventListener('appinstalled', () => { pwaPrompt = null; closeSheet('install'); });
+$('gApk').onclick = () => { ui.apkTapped = Date.now(); saveUi(); $('gSteps').hidden = false; $('gApk').textContent = 'Download again'; };
+$('gPwaBtn').onclick = async () => { if (!pwaPrompt) return; pwaPrompt.prompt(); try { await pwaPrompt.userChoice; } catch(e){} pwaPrompt = null; closeSheet('install'); };
+$('gLater').onclick = () => { ui.installLater = Date.now(); saveUi(); closeSheet('install'); };
+$('gNever').onclick = () => { ui.hasApp = true; saveUi(); closeSheet('install'); toast('OK. You can still get the app from Settings.'); };
+$('getAppLink').onclick = openInstall;
+
 /* ================= accounts and sync (Firebase) =================
    Sign in once with Google and stay signed in. The plan, ticks and settings are kept in
    Firestore at users/{uid} and follow you to every phone, tablet and the website.
@@ -935,6 +966,7 @@ async function start(){
  setInterval(check, 20000); setTimeout(check, 1500);
  if (NATIVE && LN) setupNative();
  initAccounts();
+ if (!NATIVE) setTimeout(maybeOfferInstall, 1500);
 }
 start();
 })();

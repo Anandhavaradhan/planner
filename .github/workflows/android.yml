@@ -283,6 +283,8 @@ jobs:
         with:
           name: ipa
           path: dist
+      - name: Add the APK under a fixed name too (the website's "Install app" button downloads this)
+        run: cp "dist/WeekdayPlanner-${{ needs.build.outputs.version }}.apk" dist/WeekdayPlanner.apk
       - name: Make the SideStore / AltStore source (so iPhones see updates)
         if: needs.ios.result == 'success'
         env:

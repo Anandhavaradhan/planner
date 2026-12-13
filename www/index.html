@@ -75,7 +75,7 @@
     <div style="--c:var(--a)"><b>Afternoons: rest, then light work</b><span>A real break first, then folding, bills, calls and homework.</span></div>
     <div style="--c:var(--e)"><b>Evenings: family and tomorrow</b><span>Walk, family time, and 10 minutes getting tomorrow ready.</span></div>
    </div>
-   <p class="getapp" id="getApp" hidden>Using Android? <a href="https://github.com/anandhavaradhan/planner/releases/latest" rel="noopener">Get the app</a> for reminders that ring even when the screen is off.</p>
+   <p class="getapp" id="getApp" hidden>Want reminders that ring even when the screen is off? <button type="button" class="linkbtn" id="getAppLink">Get the app</button></p>
   </div>
  </section>
 
@@ -139,6 +139,34 @@
    <p class="small android-only">Tip for Samsung phones and tablets: open Settings, then Apps, then Weekday Planner, then Battery, and choose <b>Unrestricted</b>. This stops the phone from silencing reminders.</p>
    <div class="acts"><button type="button" class="primary wide" id="wDone">Start planning</button></div>
   </div>
+ </div>
+</div>
+
+<div class="modal" id="install" role="dialog" aria-modal="true" aria-labelledby="gTitle">
+ <div class="sheet welcome">
+  <img class="gicon" src="icons/icon-192.png" alt="" width="76" height="76">
+  <h3 id="gTitle">Get the app</h3>
+  <p>Install <b>Weekday Planner</b> on this device. It opens from your home screen and works without the internet.</p>
+  <div id="gAndroid" hidden>
+   <p>With the app, reminders ring at each task's time <b>even when the screen is off</b>.</p>
+   <div class="acts"><a class="btn primary wide" id="gApk" href="https://github.com/anandhavaradhan/planner/releases/latest/download/WeekdayPlanner.apk" rel="noopener">Install app</a></div>
+   <ol class="small gsteps" id="gSteps" hidden>
+    <li>Wait for the download to finish. If the phone warns about the file, tap <b>Download anyway</b>.</li>
+    <li>Tap <b>Open</b>, then <b>Install</b>. If asked, allow this browser to install apps, go back, and tap <b>Install</b>.</li>
+    <li>Open <b>Weekday Planner</b> from your home screen. Your plan comes with you if you sign in with Google.</li>
+   </ol>
+  </div>
+  <div id="gPwa" hidden><div class="acts"><button type="button" class="primary wide" id="gPwaBtn">Install app</button></div></div>
+  <div id="gIos" hidden>
+   <ol class="small gsteps">
+    <li>Tap the <b>Share</b> button <svg class="ishare" viewBox="0 0 24 24" aria-label="Share"><path d="M12 3v12M7 8l5-5 5 5M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> in Safari.</li>
+    <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+    <li>Open <b>Planner</b> from your home screen.</li>
+   </ol>
+  </div>
+  <div id="gOther" hidden><p class="small gsteps">In your browser's menu, choose <b>Install app</b> or <b>Add to Home screen</b>. On an Android phone or tablet, open this page there to get the full app.</p></div>
+  <div class="acts"><button type="button" class="ghost wide" id="gLater">Not now</button></div>
+  <button type="button" class="linkbtn gnever" id="gNever">I already have the app</button>
  </div>
 </div>
 
