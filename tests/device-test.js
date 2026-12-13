@@ -60,9 +60,16 @@ const resumed = () => /ResumedActivity.*weekdayplanner/.test(sh('dumpsys activit
 const notif = title => sh('dumpsys notification --noredact').includes('android.title=String (' + title + ')');
 
 let device, page;
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(what + ' took over ' + ms / 1000 + ' s')), ms))]);
 async function connect() {
-  const wv = await device.webView({ pkg: PKG }, { timeout: 30000 });
-  page = await wv.page();
+  // The emulator's link to the app's web view sometimes stalls: give each try a time limit and try again.
+  let wv, last;
+  for (let i = 1; i <= 4 && !wv; i++) {
+    try { wv = await withTimeout(device.webView({ pkg: PKG }, { timeout: 30000 }), 45000, 'finding the app screen'); }
+    catch (e) { last = e; console.log('  (try ' + i + ': ' + e.message + ')'); sh('am start -n ' + PKG + '/.MainActivity'); await sleep(3000); }
+  }
+  if (!wv) throw last;
+  page = await withTimeout(wv.page(), 45000, 'opening the app screen');
   page.on('pageerror', e => { check(false, 'no JavaScript errors', String(e)); });
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log('  [app ' + m.type() + '] ' + m.text().slice(0, 300)); });
   await page.waitForFunction(() => document.querySelector('#tabs button'), null, { timeout: 20000 });
@@ -100,6 +107,8 @@ async function expandAndTap(title, re) {
   return btn;
 }
 
+setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes (stuck)'); process.exit(1); }, 30 * 60000).unref();
+
 (async () => {
   const sdk = +sh('getprop ro.build.version.sdk').trim();
   console.log('Android API ' + sdk + ', ' + sh('getprop ro.product.model').trim() + ', WebView ' + (sh('dumpsys package com.google.android.webview | grep versionName').trim().split('\n')[0] || '?'));
@@ -117,7 +126,7 @@ async function expandAndTap(title, re) {
   sh('cmd notification set_dnd off');
   sh(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`);
   check(!!(await until(() => appPid(), 20000)), 'app process starts');
-  device = (await _android.devices({ omitDriverInstall: true }))[0];
+  device = (await withTimeout(_android.devices({ omitDriverInstall: true }), 60000, 'connecting to the emulator'))[0];
   await connect();
   await sleep(2500);
   check(!!appPid() && !/FATAL EXCEPTION/.test(sh('logcat -d -b crash')), 'no crash at start-up (sign-in plugin loads)');
