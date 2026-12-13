@@ -12,6 +12,9 @@ const path = require('path');
 
 const APK = process.argv[2];
 const PKG = 'io.github.anandhavaradhan.weekdayplanner';
+// Crashes of this app only. The test's own helper (uiautomator / UiAutomation) can crash on a busy
+// emulator ("Bad file descriptor"); that says nothing about the app.
+const appCrashes = () => sh('logcat -d -b crash').split(/(?=^.*FATAL EXCEPTION)/m).filter(b => /FATAL EXCEPTION/.test(b) && b.includes('Process: ' + PKG)).join('');
 const SHOTS = path.join(__dirname, 'shots');
 fs.mkdirSync(SHOTS, { recursive: true });
 
@@ -143,7 +146,7 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
   device = (await withTimeout(_android.devices({ omitDriverInstall: true }), 60000, 'connecting to the emulator'))[0];
   await connect();
   await sleep(2500);
-  check(!!appPid() && !/FATAL EXCEPTION/.test(sh('logcat -d -b crash')), 'no crash at start-up (sign-in plugin loads)');
+  check(!!appPid() && !appCrashes(), 'no crash at start-up (sign-in plugin loads)');
   const plugins = await ev(() => Object.keys(window.Capacitor.Plugins));
   for (const p of ['LocalNotifications', 'Preferences', 'Share', 'Filesystem', 'App', 'Device', 'FirebaseAuthentication'])
     check(plugins.includes(p), 'native plugin available: ' + p);
@@ -304,14 +307,14 @@ with zipfile.ZipFile(src) as a, zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) 
   await sleep(7000);
   shot('sign-in');
   console.log('  on screen: ' + nodes().filter(x => x.text).slice(0, 12).map(x => x.text).join(' | '));
-  check(!!appPid() && !/FATAL EXCEPTION/.test(sh('logcat -d -b crash')), 'sign-in does not crash the app');
+  check(!!appPid() && !appCrashes(), 'sign-in does not crash the app');
   if (!resumed()) { key('BACK'); await sleep(2000); }
   const fa = sh('logcat -d').split('\n').filter(l => /FirebaseAuth|Credential|GoogleId|capacitor-firebase/i.test(l)).slice(-8);
   if (fa.length) console.log('  log:\n    ' + fa.join('\n    '));
 
   step('Log check');
-  const crash = sh('logcat -d -b crash');
-  check(!/FATAL EXCEPTION/.test(crash), 'no crashes in the whole run', crash.slice(0, 2000));
+  const crash = appCrashes();
+  check(!crash, 'no crashes in the whole run', crash.slice(0, 2000));
   const consoleErr = sh('logcat -d').split('\n').filter(l => /Capacitor\/Console.*(Error|Uncaught)/i.test(l) && !/accounts unavailable/.test(l));
   if (consoleErr.length) console.log('  console errors:\n    ' + consoleErr.slice(0, 15).join('\n    '));
 
