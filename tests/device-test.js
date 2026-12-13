@@ -275,7 +275,7 @@ src, dst = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(src) as a, zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as b:
     for i in a.infolist():
         data = a.read(i.filename)
-        if i.filename == 'version.js': data = b"window.APP_VERSION = '9.9.9-test';\n"
+        if i.filename == 'version.js': data = b"window.APP_VERSION = '9.9.9-test';\\n"
         b.writestr(i, data)`, path.join(path.dirname(path.resolve(APK)), zipName), testZip]);
     const server = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'application/zip' }); fs.createReadStream(testZip).pipe(r); });
     await new Promise(r => server.listen(8765, '127.0.0.1', r));

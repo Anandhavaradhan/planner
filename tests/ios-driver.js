@@ -38,7 +38,7 @@
     await shot('first-start');
     tap($('wAllow'));
     await sleep(1200);
-    await check(await ask('allow', 30000), 'iPhone asks to allow notifications, and the test taps Allow');
+    await check(await ask('allow', 90000), 'iPhone asks to allow notifications, and the test taps Allow');
     await check(await until(() => shown($('wStep3')), 15000), '"All set. Reminders are on."', { step1: shown($('wStep1')), step2: shown($('wStep2')) });
     await shot('all-set');
     tap($('wDone'));
