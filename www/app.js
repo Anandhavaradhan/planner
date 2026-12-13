@@ -70,7 +70,8 @@ const DEF = {
  showArc:true, showNext:true, showTips:true, showCats:true, hideDone:false, celebrate:true,
  showIdeas:true, showProgress:true,
  weekend:false, clock:'12', aStart:'12:00', eStart:'17:00', parts:['Morning','Afternoon','Evening'],
- cats:{}, lead:0, snooze:10, chime:true
+ cats:{}, lead:0, snooze:10, chime:true,
+ appOffered:false   // the "Get the app" pop-up was shown (kept with the account, so it shows once)
 };
 const copy = o => JSON.parse(JSON.stringify(o));
 const isHex = v => /^#[0-9a-f]{6}$/i.test(v || '');
@@ -823,18 +824,28 @@ function openInstall(){
  $('gSteps').hidden = !ui.apkTapped;
  openSheet('install');
 }
-function maybeOfferInstall(){
- if (NATIVE || STANDALONE || ui.hasApp || Date.now() - (ui.installLater || 0) < 3*864e5) return;
+// The pop-up comes up by itself only once: once on this device, and once for a signed-in account.
+let accountsReady = false;   // set once we know whether someone is signed in (see initAccounts)
+function offerWhenReady(tries = 0){
+ // wait until we know who is signed in, and for their account's settings, so it is once per account
+ if ((!accountsReady || (user && firstSnap)) && tries < 25) { setTimeout(() => offerWhenReady(tries + 1), 400); return; }
+ if (NATIVE || STANDALONE || ui.appOffered || S.appOffered) return;
  if (!ANDROID_WEB && !IOS_WEB && !pwaPrompt) return;
- if (openSheets().length) return;
+ if (openSheets().length) { setTimeout(() => offerWhenReady(tries), 1500); return; }
+ markOffered();
  openInstall();
 }
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); pwaPrompt = e; if (!ANDROID_WEB) setTimeout(maybeOfferInstall, 1200); });
+function markOffered(){
+ ui.appOffered = true; saveUi();
+ if (S.appOffered) return;
+ S.appOffered = true; saveSettings();
+ if (user && !firstSnap) touch();   // signed in: save it to the account (otherwise it goes up with the next sign-in)
+}
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); pwaPrompt = e; if (!ANDROID_WEB) setTimeout(offerWhenReady, 1200); });
 addEventListener('appinstalled', () => { pwaPrompt = null; closeSheet('install'); });
 $('gApk').onclick = () => { ui.apkTapped = Date.now(); saveUi(); $('gSteps').hidden = false; $('gApk').textContent = 'Download again'; };
 $('gPwaBtn').onclick = async () => { if (!pwaPrompt) return; pwaPrompt.prompt(); try { await pwaPrompt.userChoice; } catch(e){} pwaPrompt = null; closeSheet('install'); };
-$('gLater').onclick = () => { ui.installLater = Date.now(); saveUi(); closeSheet('install'); };
-$('gNever').onclick = () => { ui.hasApp = true; saveUi(); closeSheet('install'); toast('OK. You can still get the app from Settings.'); };
+$('gLater').onclick = () => closeSheet('install');
 $('getAppLink').onclick = openInstall;
 
 /* ================= accounts and sync (Firebase) =================
@@ -847,14 +858,14 @@ const ACCOUNTS = !!FB_CONFIG && (!NATIVE || !!FA);   // the app needs its Google
 const LOCAL_ONLY = ['size', 'density'];          // text size and spacing stay per device
 let fb = null, fbAuth = null, fbDb = null, user = null, unsub = null, pushTimer = null, syncState = 'off', lastSync = 0, firstSnap = true;
 async function initAccounts(){
- if (!ACCOUNTS) return;
- try { fb = await import('./vendor/firebase.js'); } catch(e){ console.warn('accounts unavailable', e); return; }
+ if (!ACCOUNTS) { accountsReady = true; return; }
+ try { fb = await import('./vendor/firebase.js'); } catch(e){ console.warn('accounts unavailable', e); accountsReady = true; return; }
  const app = fb.initializeApp(FB_CONFIG);
  fbAuth = fb.initializeAuth(app, NATIVE
   ? {persistence:[fb.indexedDBLocalPersistence, fb.browserLocalPersistence]}
   : {persistence:[fb.indexedDBLocalPersistence, fb.browserLocalPersistence], popupRedirectResolver:fb.browserPopupRedirectResolver});
  fbDb = fb.initializeFirestore(app, {localCache: fb.persistentLocalCache()});
- fb.onAuthStateChanged(fbAuth, u => { user = u; onUser(); });
+ fb.onAuthStateChanged(fbAuth, u => { user = u; accountsReady = true; onUser(); });
  if (!NATIVE) fb.getRedirectResult(fbAuth).catch(e => console.warn(e));
  if (view === 'settings') renderSettings();
 }
@@ -932,6 +943,7 @@ function firstSync(d){
  }
  if (!linked) toast('Signed in as ' + (user.displayName || user.email) + '. Your plan now syncs.', {ms:6000});
  ui.syncedUid = user.uid; saveUi();
+ if (ui.appOffered && !S.appOffered) { S.appOffered = true; saveSettings(); touch(); }
 }
 function syncedSettings(){ const o = copy(S); LOCAL_ONLY.forEach(k => delete o[k]); return o; }
 function applyRemote(d, force){
@@ -966,7 +978,7 @@ async function start(){
  setInterval(check, 20000); setTimeout(check, 1500);
  if (NATIVE && LN) setupNative();
  initAccounts();
- if (!NATIVE) setTimeout(maybeOfferInstall, 1500);
+ if (!NATIVE) setTimeout(offerWhenReady, 1500);
 }
 start();
 })();

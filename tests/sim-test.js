@@ -103,7 +103,7 @@ let URL_, browser;
 async function deliver(p) {
   for (const pg of SUBS.get(p) || []) pg.evaluate(([p, j]) => window.__deliver && window.__deliver(p, j), [p, DB[p] || null]).catch(() => {});
 }
-async function device(name, { native = false, cfg = {}, acct = 'asha', time = '2026-12-14T09:00:00', mobile = true, version } = {}) {
+async function device(name, { native = false, cfg = {}, acct = 'asha', time = '2026-12-14T09:00:00', mobile = true, version, init, initArg } = {}) {
   const ctx = await browser.newContext(mobile ? devices['Pixel 7'] : { viewport: { width: 1280, height: 800 } });
   await ctx.route('**/vendor/firebase.js', r => r.fulfill({ contentType: 'text/javascript', body: FAKE_FIREBASE }));
   if (version) await ctx.route('**/version.js', r => r.fulfill({ contentType: 'text/javascript', body: `window.APP_VERSION='${version}';` }));
@@ -116,6 +116,7 @@ async function device(name, { native = false, cfg = {}, acct = 'asha', time = '2
   await page.clock.install({ time: new Date(time) }); await page.clock.resume();
   if (native) await page.addInitScript(fakeCapacitor, { perm: 'prompt', exact: 'granted', acct, ...cfg });
   else await page.addInitScript(a => { window.__acct = a; }, acct);
+  if (init) await page.addInitScript(init, initArg);
   await page.goto(URL_);
   await page.waitForSelector('#tabs button');
   return page;
@@ -262,8 +263,9 @@ async function addTask(p, title, time, days = [1], extra = {}) {
   step('App update notice');
   let U = await device('U', { native: true, cfg: { perm: 'granted' }, version: '1.0.0' });
   await U.context().route('https://api.github.com/**', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ tag_name: 'v1.1.0', html_url: 'x', assets: [{ name: 'WeekdayPlanner-1.1.0.apk', browser_download_url: 'https://example.com/a.apk' }] }) }));
-  await U.reload(); await U.waitForSelector('#tabs button'); await sleep(800);
-  check(/new version/.test(await U.textContent('#tMsg')) && await U.textContent('#tUndo') === 'Download', 'an older app says "A new version is ready" with Download');
+  await U.reload(); await U.waitForSelector('#tabs button');
+  await until(async () => /new version/.test(await U.textContent('#tMsg')), 5000);
+  check(/new version/.test(await U.textContent('#tMsg')) && await U.textContent('#tUndo') === 'Download', 'an older app says "A new version is ready" with Download', await U.textContent('#tMsg'));
   await U.context().close();
   U = await device('U2', { native: true, cfg: { perm: 'granted' }, version: '1.1.0' });
   await U.context().route('https://api.github.com/**', r => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ tag_name: 'v1.1.0', assets: [] }) }));
@@ -330,6 +332,22 @@ async function addTask(p, title, time, days = [1], extra = {}) {
   check((await settings(B)).size === 'l', 'but keeps its own text size');
   check(B.dialogs.length === 0, 'no question, since this browser had only the sample plan');
   check(await ev(B, () => window.__popupParams && window.__popupParams.prompt) === 'select_account', 'website lets you pick the Google account');
+
+  step('"Get the app" pop-up: once per account');
+  let W = await device('W');
+  check(!!(await W.waitForSelector('#install.open', { timeout: 6000 }).catch(() => null)), 'website on an Android phone (signed out): the pop-up offers the app');
+  await W.click('#gLater');
+  await W.click('nav [data-view=settings]'); await W.click('#signInBtn');
+  await until(async () => { const r = remote(); return r && r.settings && r.settings.appOffered === true; }, 5000);
+  check(remote().settings.appOffered === true, 'after signing in, the account remembers it was shown');
+  await W.context().close();
+  const [aName, aMail] = await A.evaluate(() => { const u = JSON.parse(localStorage.getItem('__fbUser')); return [u.displayName, u.email]; });
+  let W2 = await device('W2', { init: ([n, m]) => { if (!localStorage.getItem('__fbUser')) localStorage.setItem('__fbUser', JSON.stringify({ uid: 'uid-asha', displayName: n, email: m, photoURL: null })); }, initArg: [aName, aMail] });
+  await sleep(4000);
+  check(!(await ev(W2, () => document.getElementById('install').classList.contains('open'))), 'another phone already signed in to that account: no pop-up');
+  check((await settings(W2)).appOffered === true, 'it learned that from the account');
+  check(W2.errors.length === 0, 'no errors', W2.errors);
+  await W2.context().close();
 
   step('Live sync both ways');
   await addTask(B, 'Pay school fees', '15:00', [2]);

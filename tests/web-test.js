@@ -34,7 +34,7 @@ async function open(opts = {}) {
   page.on('dialog', d => d.accept());
   await page.clock.setFixedTime(new Date(opts.time || MON));
   // the "Get the app" pop-up has its own checks; keep it out of the way elsewhere
-  if (!opts.install) await page.addInitScript(() => { if (!localStorage.getItem('wkplan.v1.ui')) localStorage.setItem('wkplan.v1.ui', JSON.stringify({ hasApp: true })); });
+  if (!opts.install) await page.addInitScript(() => { if (!localStorage.getItem('wkplan.v1.ui')) localStorage.setItem('wkplan.v1.ui', JSON.stringify({ appOffered: true })); });
   if (opts.init) await page.addInitScript(opts.init);
   if (opts.noFirebase) await page.route('**/firebase-config.js', r => r.fulfill({ contentType: 'text/javascript', body: 'window.FIREBASE_CONFIG = null;' }));
   await page.goto(URL_);
@@ -320,14 +320,14 @@ const SAMPLE_MON = 11; // sample tasks on Monday
   await page.click('#gLater');
   check(await page.isHidden('#install'), '"Not now" closes it');
   await page.reload(); await page.waitForSelector('#tabs button'); await sleep(2200);
-  check(!(await page.evaluate(() => document.getElementById('install').classList.contains('open'))), 'after "Not now" it does not pop up again straight away');
+  check(!(await page.evaluate(() => document.getElementById('install').classList.contains('open'))), 'it does not pop up again after a reload');
+  await page.evaluate(() => localStorage.setItem('wkplan.v1.ui', JSON.stringify({ ...JSON.parse(localStorage.getItem('wkplan.v1.ui')), appOffered: false })));
+  await page.reload(); await page.waitForSelector('#tabs button'); await sleep(2200);
+  check(!(await page.evaluate(() => document.getElementById('install').classList.contains('open'))), 'nor when only the saved settings remember it (as when an account brings them)');
   await page.click('nav [data-view=settings]');
   await page.click('#getAppBtn');
   check(await page.evaluate(() => document.getElementById('install').classList.contains('open')), 'Settings › Get the app opens it again');
-  await page.click('#gNever');
-  await page.evaluate(() => localStorage.setItem('wkplan.v1.ui', JSON.stringify({ ...JSON.parse(localStorage.getItem('wkplan.v1.ui')), installLater: 0 })));
-  await page.reload(); await page.waitForSelector('#tabs button'); await sleep(2200);
-  check(!(await page.evaluate(() => document.getElementById('install').classList.contains('open'))), '"I already have the app" stops the pop-up');
+  await page.click('#gLater');
   await page.click('nav [data-view=ideas]');
   check(await page.isVisible('#getAppLink'), 'Ideas still has a "Get the app" link');
   check(errors.length === 0, 'no errors', errors);
