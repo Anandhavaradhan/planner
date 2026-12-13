@@ -4,107 +4,122 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Weekday Planner</title>
-<meta name="description" content="A gentle Monday to Friday home planner. Morning, afternoon and evening tasks, tick-offs and reminders.">
+<meta name="description" content="A gentle weekday home planner. Morning, afternoon and evening tasks, tick-offs, reminders and weekly progress.">
 <meta name="theme-color" content="#23305e">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="styles.css">
+<script>/* apply the saved theme before first paint */try{var s=JSON.parse(localStorage.getItem('wkplan.v1.settings')||'{}'),t=s.theme||'system',r=document.documentElement;r.setAttribute('data-theme',t==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):t);if(s.band)r.style.setProperty('--band',s.band);r.style.setProperty('--z',{s:.9,l:1.12,xl:1.25}[s.size]||1)}catch(e){}</script>
 </head>
 <body>
+<div class="app">
 
-<header>
- <div class="wrap">
-  <div class="top">
-   <div class="brand">
-    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path d="M8 46a24 24 0 0148 0" fill="none" stroke="#8d9ad8" stroke-width="5" stroke-linecap="round"/><circle cx="32" cy="26" r="11" fill="#f5a524"/></svg>
-    <div><h1>Weekday Planner</h1><div class="sub" id="dateLine"></div></div>
+<nav class="rail" id="nav" aria-label="Main">
+ <button type="button" data-view="plan" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M9 15l2 2 4-4"/></svg><span>Plan</span></button>
+ <button type="button" data-view="ideas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-3.6 10.8c.7.6 1.1 1.4 1.1 2.2h5c0-.8.4-1.6 1.1-2.2A6 6 0 0012 3z"/></svg><span>Ideas</span></button>
+ <button type="button" data-view="progress"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/></svg><span>Progress</span></button>
+ <button type="button" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.4M12 18.8v2.4M21.2 12h-2.4M5.2 12H2.8M18.5 5.5l-1.7 1.7M7.2 16.8l-1.7 1.7M18.5 18.5l-1.7-1.7M7.2 7.2L5.5 5.5"/></svg><span>Settings</span></button>
+</nav>
+
+<div class="views">
+
+ <!-- PLAN -->
+ <section class="view" id="v-plan">
+  <header class="hero">
+   <div class="wrap">
+    <div class="hrow">
+     <div class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path d="M10 48a22 22 0 0144 0" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity=".55"/><circle cx="32" cy="26" r="10" fill="var(--acc)"/></svg><span id="appTitle">Weekday Planner</span></div>
+     <button id="remBtn" type="button" class="rem">Turn on reminders</button>
+    </div>
+    <h1 id="greet">Good morning</h1>
+    <div class="sub" id="dateLine"></div>
+    <svg id="arc" role="img" aria-label="Timeline of the day from 6 am to 10 pm"></svg>
+    <div class="cards">
+     <div class="stat">
+      <svg viewBox="0 0 44 44" class="ring" aria-hidden="true"><circle cx="22" cy="22" r="18"/><circle cx="22" cy="22" r="18" id="ringArc"/></svg>
+      <div><b id="stDone">0/0</b><span id="stDoneT">done today</span></div>
+     </div>
+     <div class="next" id="nextCard">
+      <div><small id="nxWhen">Up next</small><b id="nxTitle">–</b></div>
+      <button type="button" id="nxDone">Done</button>
+     </div>
+    </div>
    </div>
-   <div class="stats">
-    <div class="pill"><b id="stDone">0/0</b><span id="stDoneT">done today</span><i class="bar"><i id="stBar"></i></i></div>
-    <div class="pill next"><b id="stNext">–</b><span id="stNextT">next task</span></div>
+  </header>
+  <div class="daybar"><div class="wrap days" id="tabs" role="tablist" aria-label="Day of the week"></div></div>
+  <main class="wrap plan">
+   <p class="note" id="sampleNote">This is a sample plan to get you started. Tap a task to change it, or tap + to add your own.</p>
+   <div class="parts" id="slots"></div>
+   <div class="tools">
+    <button id="shareBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg><span>Send <span id="shareDay">today's</span> list</span></button>
    </div>
-  </div>
-  <svg id="arc" role="img" aria-label="Timeline of the day from 6 am to 10 pm"></svg>
-  <div class="remrow">
-   <button id="remBtn" type="button">Turn on reminders</button>
-   <span id="remNote">Reminders ring while this page is open.</span>
-  </div>
- </div>
-</header>
+  </main>
+  <button type="button" class="fab" id="fab" aria-label="Add a task"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+ </section>
 
-<nav><div class="wrap tabs" id="tabs" role="tablist" aria-label="Day of the week"></div></nav>
-
-<main class="wrap">
- <p class="note" id="sampleNote">This is a sample plan to get you started. Tap Edit on any task to change it, or add your own.</p>
- <div class="slots" id="slots"></div>
- <div class="tools">
-  <button id="shareBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg><span>Send <span id="shareDay">today's</span> list</span></button>
-  <button id="moreBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><span>Backup &amp; settings</span></button>
- </div>
-</main>
-
-<section id="ideas">
- <div class="wrap">
-  <h2>Ideas to add</h2>
-  <p>Everything except cooking. Pick a group, then tap Add to put it on <b id="ideaDay">Monday</b>. You can change the time and days before saving.</p>
-  <div class="cats" id="cats"></div>
-  <ul class="ilist" id="ilist"></ul>
-  <div class="rules">
-   <div style="--c:var(--m)"><b>Mornings: heavy jobs</b><span>Cleaning, laundry and errands while energy is high and shops are quiet.</span></div>
-   <div style="--c:var(--a)"><b>Afternoons: rest, then light work</b><span>A real break first, then folding, bills, calls and homework.</span></div>
-   <div style="--c:var(--e)"><b>Evenings: family and tomorrow</b><span>Walk, family time, and 10 minutes getting tomorrow ready.</span></div>
+ <!-- IDEAS -->
+ <section class="view" id="v-ideas" hidden>
+  <header class="pagehead"><div class="wrap"><h1>Ideas to add</h1><p>Everything except cooking. Pick a group, then tap Add to put it on <b id="ideaDay">Monday</b>.</p></div></header>
+  <div class="wrap page">
+   <div class="cats" id="cats"></div>
+   <ul class="ilist" id="ilist"></ul>
+   <h2 class="h2">A good rhythm for the day</h2>
+   <div class="rules">
+    <div style="--c:var(--m)"><b>Mornings: heavy jobs</b><span>Cleaning, laundry and errands while energy is high and shops are quiet.</span></div>
+    <div style="--c:var(--a)"><b>Afternoons: rest, then light work</b><span>A real break first, then folding, bills, calls and homework.</span></div>
+    <div style="--c:var(--e)"><b>Evenings: family and tomorrow</b><span>Walk, family time, and 10 minutes getting tomorrow ready.</span></div>
+   </div>
+   <p class="getapp" id="getApp" hidden>Using Android? <a href="https://github.com/anandhavaradhan/planner/releases/latest" rel="noopener">Get the app</a> for reminders that ring even when the screen is off.</p>
   </div>
-  <p class="getapp" id="getApp" hidden>Using Android? <a href="https://github.com/anandhavaradhan/planner/releases/latest" rel="noopener">Get the app</a> for reminders that ring even when the screen is off.</p>
-  <p class="ver" id="ver"></p>
- </div>
-</section>
+ </section>
+
+ <!-- PROGRESS -->
+ <section class="view" id="v-progress" hidden>
+  <header class="pagehead"><div class="wrap"><h1>Progress</h1><p>How the week is going. Every tick counts.</p></div></header>
+  <div class="wrap page" id="prog"></div>
+ </section>
+
+ <!-- SETTINGS -->
+ <section class="view" id="v-settings" hidden>
+  <header class="pagehead"><div class="wrap"><h1>Settings</h1><p>Make the planner yours. Changes save straight away.</p></div></header>
+  <div class="wrap page narrow" id="setBody"></div>
+ </section>
+
+</div>
+</div>
 
 <!-- Task editor -->
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
  <form class="sheet" id="form" novalidate>
+  <div class="grab" aria-hidden="true"></div>
   <h3 id="mTitle">Add task</h3>
-  <label for="fTitle">Task</label>
-  <input type="text" id="fTitle" maxlength="80" autocomplete="off" enterkeyhint="done">
-  <div class="two">
-   <div><label for="fTime">Time</label><input type="time" id="fTime" value="10:00"></div>
-   <div><label for="fCat">Group</label><select id="fCat"></select></div>
-  </div>
-  <label>Repeat on</label>
+  <label for="fTitle" class="fl">What needs doing?</label>
+  <input type="text" id="fTitle" maxlength="80" autocomplete="off" enterkeyhint="done" placeholder="For example: Water the plants">
+  <label for="fTime" class="fl">Time</label>
+  <input type="time" id="fTime" value="10:00">
+  <span class="fl">Group</span>
+  <div class="gchips" id="fCats"></div>
+  <span class="fl">Repeat on</span>
   <div class="dchips" id="fDays"></div>
-  <div class="row"><input type="checkbox" id="fRem" checked><label for="fRem">Remind me at this time</label></div>
+  <button type="button" class="tg" role="switch" id="fRem" aria-checked="true"><span><b>Remind me</b><small id="fRemNote">At this time on each of these days</small></span><i></i></button>
   <div class="err" id="fErr" role="alert"></div>
   <div class="acts">
    <button type="submit" id="mSave" class="primary">Save</button>
    <button type="button" id="mCancel" class="ghost">Cancel</button>
-   <button type="button" id="mDel" class="danger">Delete</button>
   </div>
+  <button type="button" id="mDel" class="danger">Delete this task</button>
  </form>
-</div>
-
-<!-- Backup & settings -->
-<div class="modal" id="more" role="dialog" aria-modal="true" aria-labelledby="moreTitle">
- <div class="sheet">
-  <h3 id="moreTitle">Backup &amp; settings</h3>
-  <div class="mlist">
-   <button type="button" id="expBtn"><b>Save a backup</b><span>Makes a small file with all your tasks. Keep it, or send it to your other phone or tablet.</span></button>
-   <button type="button" id="impBtn"><b>Load a backup</b><span>Replaces this plan with one from a backup file.</span></button>
-   <button type="button" id="remSetBtn" class="nativeOnly"><b>Reminder settings</b><span id="remSetNote">Check that reminders are allowed.</span></button>
-   <button type="button" id="resetBtn"><b>Start over with the sample plan</b><span>Removes your own tasks. Save a backup first if unsure.</span></button>
-  </div>
-  <input type="file" id="impFile" accept="application/json,.json" hidden>
-  <div class="acts"><button type="button" id="moreClose" class="ghost wide">Close</button></div>
- </div>
 </div>
 
 <!-- First-run welcome (app) -->
 <div class="modal" id="welcome" role="dialog" aria-modal="true" aria-labelledby="wTitle">
  <div class="sheet welcome">
-  <svg class="wart" viewBox="0 0 200 90" aria-hidden="true"><path d="M20 84a80 80 0 01160 0" fill="none" stroke="#5b6cd6" stroke-width="6" stroke-linecap="round" stroke-dasharray="2 12"/><circle cx="100" cy="40" r="22" fill="#f5a524"/><circle cx="100" cy="40" r="34" fill="#f5a524" opacity=".18"/></svg>
+  <svg class="wart" viewBox="0 0 200 90" aria-hidden="true"><path d="M20 84a80 80 0 01160 0" fill="none" stroke="#7d8de0" stroke-width="6" stroke-linecap="round"/><circle cx="100" cy="40" r="30" fill="var(--card)"/><circle cx="100" cy="40" r="22" fill="#f5a524"/></svg>
   <h3 id="wTitle">Welcome!</h3>
   <div id="wStep1">
    <p>This planner can gently remind you at each task's time, even when the app is closed and the screen is off.</p>
-   <p>On the next screen, tap <b>Allow</b> so reminders can show.</p>
+   <p>On the next screen, tap <b>Allow</b>.</p>
    <div class="acts"><button type="button" class="primary wide" id="wAllow">Turn on reminders</button></div>
    <div class="acts"><button type="button" class="ghost wide" id="wSkip">Not now</button></div>
   </div>
@@ -116,7 +131,7 @@
   </div>
   <div id="wStep3" hidden>
    <p><b>All set.</b> Reminders are on.</p>
-   <p class="small">Tip for Samsung phones and tablets: in Settings, open Apps, then Weekday Planner, then Battery, and choose <b>Unrestricted</b>. This stops the phone from silencing reminders.</p>
+   <p class="small">Tip for Samsung phones and tablets: open Settings, then Apps, then Weekday Planner, then Battery, and choose <b>Unrestricted</b>. This stops the phone from silencing reminders.</p>
    <div class="acts"><button type="button" class="primary wide" id="wDone">Start planning</button></div>
   </div>
  </div>
@@ -127,11 +142,12 @@
  <h3 id="aTitle"></h3>
  <div class="acts">
   <button type="button" id="aDone">Mark done</button>
-  <button type="button" id="aSnooze">Snooze 10 min</button>
+  <button type="button" id="aSnooze">Snooze</button>
   <button type="button" id="aClose">Dismiss</button>
  </div>
 </div>
 <div id="toast" role="status"><span id="tMsg"></span><button type="button" id="tUndo">Undo</button></div>
+<input type="file" id="impFile" accept="application/json,.json" hidden>
 
 <script src="version.js"></script>
 <script src="app.js"></script>

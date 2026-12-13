@@ -2,6 +2,10 @@
 
 A gentle Monday to Friday home planner. Plan every non-cooking job in **Morning**, **Afternoon** and **Evening** slots: cleaning, laundry, errands, bills, family and kids, health, me time, plants and pets. Tick tasks off and get a reminder at each task's time.
 
+**Screens:** *Plan* (a greeting, the sun-arc timeline of the day, an *Up next* card with a one-tap Done, and the day's tasks), *Ideas* (about 50 ready-made tasks), *Progress* (what got done each day this week and by group) and *Settings*.
+
+**Make it yours (Settings):** planner name and your name for the greeting · automatic, light or dark theme · header colour and accent colour · text size up to extra large · rounded, simple or classic font · roomy or compact spacing · show or hide the timeline, Up next card, tips, group names and finished tasks · Ideas and Progress screens on or off · Saturday and Sunday · 12 or 24-hour clock · rename the parts of the day and change when they start · rename, recolour and add your own groups · remind on time or a few minutes early · snooze length.
+
 It comes in two forms, built from the same code:
 
 | | Android app | Website |
@@ -27,7 +31,7 @@ Open **https://anandhavaradhan.github.io/planner/**. To add it to the home scree
 
 ## Moving a plan to another device
 
-*Backup & settings › Save a backup* makes a small `.json` file. Send it (WhatsApp, email, Drive) to the other device and use *Load a backup* there. This also works between the website and the app, and is a nice way to share a ready-made plan with relatives.
+*Settings › Save a backup* makes a small `.json` file. Send it (WhatsApp, email, Drive) to the other device and use *Load a backup* there. The file carries your settings too. It works between the website and the app, and is a nice way to share a ready-made plan with relatives.
 
 ## For developers
 
@@ -49,5 +53,7 @@ Data is saved on the device only (Capacitor Preferences in the app, `localStorag
 ```js
 { v: 1, updated: 1734000000000,
   tasks: [{ id, title, time: "10:30", cat: "home", days: [1,3,5], remind: true }],  // days: 1=Mon … 5=Fri
-  done: { "2026-12-14": ["taskId", …] } }                                            // last 21 dates
+  done: { "2026-12-14": ["taskId", …] } }                                            // last 28 dates
+// days 6 and 7 (Sat, Sun) are used when the weekend is switched on.
+// Settings live separately under "wkplan.v1.settings".
 ```
