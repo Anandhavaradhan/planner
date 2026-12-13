@@ -6,9 +6,11 @@
   "scripts": {
     "serve": "npx --yes http-server www -p 8080 -c-1",
     "sync": "cap sync android",
-    "apk": "cap sync android && cd android && ./gradlew assembleDebug"
+    "apk": "cap sync android && cd android && ./gradlew assembleDebug",
+    "vendor": "esbuild scripts/firebase-entry.js --bundle --format=esm --minify --target=es2019 --legal-comments=none --outfile=www/vendor/firebase.js"
   },
   "dependencies": {
+    "@capacitor-firebase/authentication": "^8.7.0",
     "@capacitor/android": "^9.2.0",
     "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.2.0",
@@ -19,6 +21,8 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",
-    "@fontsource/nunito": "^5.3.1"
+    "@fontsource/nunito": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "firebase": "^12.19.0"
   }
 }

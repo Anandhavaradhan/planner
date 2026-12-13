@@ -2,7 +2,7 @@
 // in the background, so the planner opens instantly and picks up updates next time.
 const CACHE = 'wkplan-v1';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'version.js', 'manifest.webmanifest',
-  'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
+  'firebase-config.js', 'vendor/firebase.js', 'icons/favicon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/nunito-latin-400-normal.woff2', 'fonts/nunito-latin-600-normal.woff2', 'fonts/nunito-latin-700-normal.woff2',
   'fonts/nunito-latin-800-normal.woff2', 'fonts/nunito-latin-900-normal.woff2'];
 

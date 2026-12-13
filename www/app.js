@@ -180,8 +180,9 @@ async function load(){
  fired = readLocal(KEY+'.fired') || {};
 }
 function persist(){ writeLocal(KEY, state); writePref(KEY, state); }
+function touch(){ localRev = Date.now(); writeLocal(KEY+'.rev', localRev); pushSoon(); }
 function save(){
- state.updated = Date.now();
+ state.updated = Date.now(); touch();
  const keys = Object.keys(state.done).sort(); while (keys.length > 28) delete state.done[keys.shift()];
  persist();
  $('sampleNote').hidden = true;
@@ -189,6 +190,7 @@ function save(){
 function saveSettings(){ writeLocal(KEY+'.settings', S); writePref(KEY+'.settings', S); }
 const saveFired = () => writeLocal(KEY+'.fired', fired);
 const ui = readLocal(KEY+'.ui') || {};
+let localRev = readLocal(KEY+'.rev') || 0;
 const saveUi = () => writeLocal(KEY+'.ui', ui);
 
 /* ================= look ================= */
@@ -229,7 +231,8 @@ $('nav').addEventListener('click', e => { const b = e.target.closest('[data-view
 const tick = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const bell = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" role="img" aria-label="Reminder on"><path d="M6 16V11a6 6 0 0112 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg>';
 const peek = {};
-function greeting(){ const h = now().getHours(); return (h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + (S.name ? ', '+S.name : ''); }
+function greeting(){ const h = now().getHours(); return (h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') + (firstName() ? ', '+firstName() : ''); }
+function firstName(){ return S.name || (user && user.displayName ? user.displayName.split(' ')[0] : ''); }
 function taskHtml(t, d){
  const c = catOf(t), [tm, ap] = fmtParts(t.time);
  return `<li class="task${d?' done':''}" style="--cc:${c.c}"><button type="button" class="tb" data-act="edit" data-id="${t.id}"><span class="tt"><b>${tm}</b>${ap?`<small>${ap}</small>`:''}</span><span class="tx"><b>${esc(t.title)}</b><span>${S.showCats?`<i>${esc(c.n)}</i>`:''}${t.remind?bell:''}</span></span></button><button type="button" class="chk" data-act="toggle" data-id="${t.id}" aria-pressed="${d}" aria-label="${esc(t.title)}: ${d?'done, tap to undo':'mark done'}">${tick}</button></li>`;
@@ -254,6 +257,7 @@ function renderPlan(){
  }).join('');
  $('shareDay').textContent = sel === tn ? "today's" : DF[sel-1]+"'s";
  $('arc').hidden = !S.showArc;
+ $('signCard').hidden = !(FB_CONFIG && fb && !user && !ui.hideSignCard);
  stats(); drawArc();
 }
 function nextTask(){
@@ -277,6 +281,8 @@ function stats(){
  $('nxTitle').textContent = nx ? nx.t.title : (list.length ? 'Everything is ticked off. Well done!' : 'Nothing planned');
  $('nxDone').hidden = !nx;
 }
+$('signCardBtn').onclick = () => signIn();
+$('signCardX').onclick = () => { ui.hideSignCard = true; saveUi(); $('signCard').hidden = true; };
 $('nxDone').onclick = () => { if (nextId) toggle(nextId, true); };
 const arc = $('arc');
 function drawArc(){
@@ -366,9 +372,10 @@ function renderSettings(){
  const C = cats();
  const groups = Object.entries(C).map(([k,c]) => `<div class="grow"><button type="button" class="dot" style="--s:${c.c}" data-catc="${k}" aria-label="Change colour of ${esc(c.n)}"></button><input type="text" data-catname="${k}" value="${esc(c.n)}" maxlength="30" aria-label="Group name">${c.custom?`<button type="button" class="x" data-catdel="${k}" aria-label="Delete ${esc(c.n)}">×</button>`:''}</div>${palOpen===k?`<div class="pal">${GROUP_COLORS.map(g => `<button type="button" class="sw" style="--s:${g}" data-catpick="${k}" data-val="${g}" aria-pressed="${c.c.toLowerCase()===g}" aria-label="Colour ${g}"></button>`).join('')}</div>`:''}`).join('');
  $('setBody').innerHTML = `
+${accountHtml()}
  <div class="sec"><h4>Make it yours</h4>
   <label class="fl" for="sTitle">Planner name</label><input type="text" id="sTitle" data-text="title" value="${esc(S.title)}" maxlength="40" placeholder="Weekday Planner">
-  <label class="fl" for="sName">Your name <small>for the greeting</small></label><input type="text" id="sName" data-text="name" value="${esc(S.name)}" maxlength="30" placeholder="For example: Amma">
+  <label class="fl" for="sName">Your name <small>for the greeting</small></label><input type="text" id="sName" data-text="name" value="${esc(S.name)}" maxlength="30" placeholder="${esc(firstName() || 'For example: Amma')}">
   <p class="prev">Preview: <b>${esc(greeting())}</b></p>
  </div>
 
@@ -433,7 +440,7 @@ function renderSettings(){
 }
 let remTimer;
 function commit(rerender){
- saveSettings(); applySettings();
+ saveSettings(); touch(); applySettings();
  if (rerender !== false) { const y = window.scrollY; renderSettings(); window.scrollTo(0, y); }
  clearTimeout(remTimer); remTimer = setTimeout(resched, 1500);
 }
@@ -455,6 +462,8 @@ sb.addEventListener('click', async e => {
   commit(); const inp = sb.querySelector(`[data-catname="${k}"]`); if (inp) { inp.focus(); inp.select(); }
  }
  else if (b.id === 'remSetBtn') reminderFlow();
+ else if (b.id === 'signInBtn') signIn();
+ else if (b.id === 'signOutBtn') signOutNow();
  else if (b.id === 'expBtn') exportBackup();
  else if (b.id === 'impBtn') { $('impFile').value = ''; $('impFile').click(); }
  else if (b.id === 'resetLook') { if (confirm('Reset the look and settings? Your tasks stay.')) { const keepCats = S.cats; S = copy(DEF); S.cats = Object.fromEntries(Object.entries(keepCats).filter(([,v]) => v.custom)); commit(); toast('Settings reset'); } }
@@ -781,6 +790,120 @@ async function checkUpdate(){
  } catch(e){}
 }
 
+/* ================= accounts and sync (Firebase) =================
+   Sign in once with Google and stay signed in. The plan, ticks and settings are kept in
+   Firestore at users/{uid} and follow you to every phone, tablet and the website.
+   The device keeps its own copy too, so everything works offline. */
+const FB_CONFIG = window.FIREBASE_CONFIG || null;
+const FA = plugin('FirebaseAuthentication');
+const LOCAL_ONLY = ['size', 'density'];          // text size and spacing stay per device
+let fb = null, fbAuth = null, fbDb = null, user = null, unsub = null, pushTimer = null, syncState = 'off', lastSync = 0, firstSnap = true;
+async function initAccounts(){
+ if (!FB_CONFIG) return;
+ try { fb = await import('./vendor/firebase.js'); } catch(e){ console.warn('accounts unavailable', e); return; }
+ const app = fb.initializeApp(FB_CONFIG);
+ fbAuth = fb.initializeAuth(app, NATIVE
+  ? {persistence:[fb.indexedDBLocalPersistence, fb.browserLocalPersistence]}
+  : {persistence:[fb.indexedDBLocalPersistence, fb.browserLocalPersistence], popupRedirectResolver:fb.browserPopupRedirectResolver});
+ fbDb = fb.initializeFirestore(app, {localCache: fb.persistentLocalCache()});
+ fb.onAuthStateChanged(fbAuth, u => { user = u; onUser(); });
+ if (!NATIVE) fb.getRedirectResult(fbAuth).catch(e => console.warn(e));
+ if (view === 'settings') renderSettings();
+}
+function accountHtml(){
+ if (!FB_CONFIG) return '';
+ if (!user) return `<div class="sec acct"><h4>Account</h4>
+  <p class="prev">Sign in to keep your plan safe and the same on your phone, tablet and the website. You stay signed in.</p>
+  <button type="button" class="gbtn" id="signInBtn"${fb?'':' disabled'}><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.2l7.8 6.1C12.3 13.6 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4 7.1-10 7.1-17.5z"/><path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6.1C1 16.5 0 20.1 0 24s1 7.5 2.6 10.8l7.8-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.3 0-11.7-4.1-13.6-9.8l-7.8 6.1C6.6 42.6 14.6 48 24 48z"/></svg><span>${fb?'Sign in with Google':'Loading…'}</span></button>
+ </div>`;
+ const pic = user.photoURL ? `<img src="${esc(user.photoURL)}" alt="" referrerpolicy="no-referrer">` : `<span>${esc((user.displayName||user.email||'?')[0].toUpperCase())}</span>`;
+ return `<div class="sec acct"><h4>Account</h4>
+  <div class="who"><div class="av">${pic}</div><div><b>${esc(user.displayName || 'Signed in')}</b><span>${esc(user.email || '')}</span></div></div>
+  <p class="sync ${syncState}" id="syncNote">${syncText()}</p>
+  <button type="button" class="sbtn" id="signOutBtn"><div><b>Sign out</b><span>Your plan stays on this device, but stops syncing.</span></div></button>
+ </div>`;
+}
+function syncText(){
+ if (syncState === 'ok') return 'Saved to your account' + (lastSync ? ' · ' + new Date(lastSync).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}) : '');
+ if (syncState === 'syncing') return 'Syncing…';
+ if (syncState === 'offline') return 'Offline. Changes will sync when you are back online.';
+ if (syncState === 'error') return 'Could not sync right now. Your plan is safe on this device.';
+ return '';
+}
+function setSync(st){ syncState = st; if (st === 'ok') lastSync = Date.now(); const el = $('syncNote'); if (el) { el.textContent = syncText(); el.className = 'sync ' + st; } }
+async function signIn(){
+ if (!fb) return;
+ try {
+  if (NATIVE) {
+   if (!FA) throw new Error('Google sign-in is not available in this version of the app.');
+   const r = await FA.signInWithGoogle();
+   const tok = r && r.credential && r.credential.idToken;
+   if (!tok) throw new Error('Google did not return a sign-in.');
+   await fb.signInWithCredential(fbAuth, fb.GoogleAuthProvider.credential(tok));
+  } else {
+   const p = new fb.GoogleAuthProvider(); p.setCustomParameters({prompt:'select_account'});
+   try { await fb.signInWithPopup(fbAuth, p); }
+   catch(e){ if (/popup-blocked|operation-not-supported|popup-closed-by-browser/.test(e.code || '')) await fb.signInWithRedirect(fbAuth, p); else throw e; }
+  }
+ } catch(e) {
+  if (/cancel|popup-closed-by-user|12501|canceled/i.test((e.code||'') + ' ' + (e.message||''))) return;
+  console.warn(e); toast('Sign-in did not work. Check the internet and try again.', {ms:6000});
+ }
+}
+async function signOutNow(){
+ if (!confirm('Sign out? Your plan stays on this device but stops syncing.')) return;
+ try { if (FA) await FA.signOut(); } catch(e){}
+ try { await fb.signOut(fbAuth); } catch(e){}
+ toast('Signed out');
+}
+function onUser(){
+ if (unsub) { unsub(); unsub = null; }
+ if (view === 'settings') renderSettings(); else if (view === 'plan') renderPlan();
+ if (!user) { setSync('off'); return; }
+ setSync('syncing'); firstSnap = true;
+ const ref = fb.doc(fbDb, 'users', user.uid);
+ unsub = fb.onSnapshot(ref, {includeMetadataChanges:true}, snap => {
+  if (snap.metadata.hasPendingWrites) { setSync(navigator.onLine === false ? 'offline' : 'syncing'); return; }
+  if (snap.metadata.fromCache && firstSnap) return;            // wait for the server's copy on first load
+  const d = snap.exists() ? snap.data() : null;
+  if (firstSnap) { firstSnap = false; firstSync(d); }
+  else if (d && (d.rev || 0) > localRev) applyRemote(d);
+  setSync(snap.metadata.fromCache ? 'offline' : 'ok');
+ }, err => { console.warn(err); setSync('error'); });
+}
+function firstSync(d){
+ const linked = ui.syncedUid === user.uid;
+ if (!d || !d.plan) { pushNow(); }
+ else if (linked || !state.updated) { if ((d.rev || 0) > localRev) applyRemote(d); else if (localRev > (d.rev || 0)) pushNow(); }
+ else {
+  const n = Array.isArray(d.plan.tasks) ? d.plan.tasks.length : 0;
+  if (confirm(`Your account already has a saved plan (${n} tasks). Use it on this device?\n\nChoose Cancel to keep this device's plan and save it to your account instead.`)) applyRemote(d, true);
+  else { touch(); }
+ }
+ if (!linked) toast('Signed in as ' + (user.displayName || user.email) + '. Your plan now syncs.', {ms:6000});
+ ui.syncedUid = user.uid; saveUi();
+}
+function syncedSettings(){ const o = copy(S); LOCAL_ONLY.forEach(k => delete o[k]); return o; }
+function applyRemote(d, force){
+ if (!force && (d.rev || 0) <= localRev) return;
+ const next = cleanState(d.plan);
+ if (d.settings) { const keep = {}; LOCAL_ONLY.forEach(k => keep[k] = S[k]); S = cleanSettings({...d.settings, ...keep}); writeLocal(KEY+'.settings', S); writePref(KEY+'.settings', S); }
+ if (next) { state = next; persist(); }
+ localRev = d.rev || Date.now(); writeLocal(KEY+'.rev', localRev);
+ $('sampleNote').hidden = !!state.updated;
+ applySettings(); renderView(); resched();
+}
+function pushSoon(){ if (!fb || !user) return; clearTimeout(pushTimer); pushTimer = setTimeout(pushNow, 700); }
+function pushNow(){
+ if (!fb || !user) return;
+ clearTimeout(pushTimer);
+ if (!localRev) { localRev = Date.now(); writeLocal(KEY+'.rev', localRev); }
+ setSync('syncing');
+ fb.setDoc(fb.doc(fbDb, 'users', user.uid), {plan:JSON.parse(JSON.stringify(state)), settings:syncedSettings(), rev:localRev, savedAt:fb.serverTimestamp(), from:NATIVE?'app':'web', v:1})
+  .then(() => setSync('ok')).catch(e => { console.warn(e); setSync('error'); });
+}
+addEventListener('online', () => { if (user) pushSoon(); });
+
 /* ================= start ================= */
 async function start(){
  await load();
@@ -792,6 +915,7 @@ async function start(){
  if (!NATIVE && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
  setInterval(check, 20000); setTimeout(check, 1500);
  if (NATIVE && LN) setupNative();
+ initAccounts();
 }
 start();
 })();

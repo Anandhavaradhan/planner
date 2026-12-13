@@ -29,6 +29,12 @@ It comes in two forms, built from the same code:
 
 Open **https://anandhavaradhan.github.io/planner/**. To add it to the home screen: in Chrome, tap ⋮ then **Add to home screen** (on iPhone: Share › **Add to Home Screen**).
 
+## Accounts and sync
+
+Sign in once with Google (Settings › Account, or the *Keep your plan safe* card) and you stay signed in. The plan, ticks and settings sync between every phone, tablet and the website through Firebase (Firestore `users/{uid}`). Text size and spacing stay per device. Everything also keeps working offline and syncs when back online.
+
+Set-up lives in `www/firebase-config.js` (web config) and `android/app/google-services.json` (Android). Without them the planner runs without accounts. `npm run vendor` rebuilds `www/vendor/firebase.js` from `scripts/firebase-entry.js` after a Firebase upgrade.
+
 ## Moving a plan to another device
 
 *Settings › Save a backup* makes a small `.json` file. Send it (WhatsApp, email, Drive) to the other device and use *Load a backup* there. The file carries your settings too. It works between the website and the app, and is a nice way to share a ready-made plan with relatives.

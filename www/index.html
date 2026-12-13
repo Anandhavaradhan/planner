@@ -49,6 +49,7 @@
   </header>
   <div class="daybar"><div class="wrap days" id="tabs" role="tablist" aria-label="Day of the week"></div></div>
   <main class="wrap plan">
+   <div class="signcard" id="signCard" hidden><div><b>Keep your plan safe</b><span>Sign in with Google once. Your plan and ticks stay the same on every phone and tablet.</span></div><button type="button" id="signCardBtn">Sign in</button><button type="button" id="signCardX" class="x" aria-label="Not now">×</button></div>
    <p class="note" id="sampleNote">This is a sample plan to get you started. Tap a task to change it, or tap + to add your own.</p>
    <div class="parts" id="slots"></div>
    <div class="tools">
@@ -150,6 +151,7 @@
 <input type="file" id="impFile" accept="application/json,.json" hidden>
 
 <script src="version.js"></script>
+<script src="firebase-config.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

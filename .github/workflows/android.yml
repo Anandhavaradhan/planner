@@ -56,6 +56,13 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Leave out Google sign-in if Firebase is not set up yet
+        run: |
+          if [ ! -s android/app/google-services.json ]; then
+            echo "::warning::android/app/google-services.json is missing, building without Google sign-in"
+            npm uninstall --no-save @capacitor-firebase/authentication
+          fi
+
       - name: Copy the web app into the Android project
         run: npx cap sync android
 
