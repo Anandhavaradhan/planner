@@ -262,18 +262,24 @@ jobs:
 
   release:
     needs: [build, web-test, device-test, ios]
-    if: needs.build.outputs.release == 'true'
+    # The Android app is published once the Android and website tests pass.
+    # The iPhone app is added only when its own simulator test passed too.
+    if: >-
+      always() && needs.build.outputs.release == 'true' && needs.build.result == 'success' &&
+      needs.web-test.result == 'success' && needs.device-test.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: apk
           path: dist
-      - uses: actions/download-artifact@v4
+      - if: needs.ios.result == 'success'
+        uses: actions/download-artifact@v4
         with:
           name: ipa
           path: dist
       - name: Make the SideStore / AltStore source (so iPhones see updates)
+        if: needs.ios.result == 'success'
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
@@ -322,4 +328,4 @@ jobs:
           body: |
             **Android:** tap `WeekdayPlanner-${{ needs.build.outputs.version }}.apk` below on the phone or tablet, then open the downloaded file. If asked, allow your browser to "install unknown apps". Updating keeps your plan and reminders.
 
-            **iPhone and iPad:** install `WeekdayPlanner-${{ needs.build.outputs.version }}.ipa` with SideStore or AltStore. Step-by-step guide: https://github.com/${{ github.repository }}/blob/${{ github.sha }}/docs/iphone.md
+            ${{ needs.ios.result == 'success' && format('**iPhone and iPad:** install `WeekdayPlanner-{0}.ipa` with SideStore or AltStore. Step-by-step guide: https://github.com/{1}/blob/{2}/docs/iphone.md', needs.build.outputs.version, github.repository, github.sha) || '**iPhone and iPad:** use the website for now: https://anandhavaradhan.github.io/planner/ (open it in Safari, then Share › Add to Home Screen).' }}
