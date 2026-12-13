@@ -59,6 +59,7 @@ function dismissNotResponding() {
   if (w) { console.log('  (closed an emulator "isn\'t responding" box: ' + (all.find(x => /isn.t responding/i.test(x.text)) || {}).text + ')'); sh(`input tap ${w.x} ${w.y}`); }
   return !!w;
 }
+const key = k => { dismissNotResponding(); sh('input keyevent KEYCODE_' + k); };
 async function tapText(re, ms = 10000) {
   const el = await until(() => { dismissNotResponding(); return find(re); }, ms, 700);
   if (el) sh(`input tap ${el.x} ${el.y}`);
@@ -132,6 +133,7 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
   check(/RECEIVE_BOOT_COMPLETED: granted=true/.test(perms), 'can restore reminders after a restart');
 
   step('First start');
+  sh('settings put global anr_show_background 0'); sh('settings put secure anr_show_background 0');
   sh('logcat -c');
   sh('cmd notification set_dnd off');
   sh(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`);
@@ -192,13 +194,13 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
 
   step('Back button');
   await click('nav [data-view=settings]'); await sleep(400);
-  sh('input keyevent KEYCODE_BACK'); await sleep(800);
+  key('BACK'); await sleep(800);
   check(await ev(() => !document.getElementById('v-plan').hidden), 'Back from Settings goes to the plan');
   await click('#fab'); await sleep(800);
   // a new task opens with the keyboard up; on Android the first Back only closes the keyboard
   const kb = /mInputShown=true/.test(sh('dumpsys input_method'));
-  sh('input keyevent KEYCODE_BACK'); await sleep(800);
-  if (kb && await ev(() => document.getElementById('modal').classList.contains('open'))) { console.log('  (first Back closed the keyboard)'); sh('input keyevent KEYCODE_BACK'); await sleep(800); }
+  key('BACK'); await sleep(800);
+  if (kb && await ev(() => document.getElementById('modal').classList.contains('open'))) { console.log('  (first Back closed the keyboard)'); key('BACK'); await sleep(800); }
   check(await ev(() => !document.getElementById('modal').classList.contains('open')), 'Back closes the task editor');
 
   step('A real reminder while the app is closed, then tap Done');
@@ -206,7 +208,7 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
   const p1 = await pending();
   check(p1.some(x => x.title === 'Test reminder'), 'new task gets a reminder at ' + t1);
   const id1 = await ev(() => JSON.parse(localStorage.getItem('wkplan.v1')).tasks.find(t => t.title === 'Test reminder').id);
-  sh('input keyevent KEYCODE_HOME'); await sleep(1500);
+  key('HOME'); await sleep(1500);
   sh(`am kill ${PKG}`); await sleep(1500);
   console.log('  app process ' + (appPid() ? 'still alive (Android kept it)' : 'stopped'));
   const got = await until(() => notif('Test reminder'), 300000, 3000);
@@ -224,7 +226,7 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
 
   step('Snooze');
   const t2 = await addTaskSoon('Call the bank');
-  sh('input keyevent KEYCODE_HOME');
+  key('HOME');
   check(!!(await until(() => notif('Call the bank'), 300000, 3000)), 'notification "Call the bank" appears (' + t2 + ')');
   const sn = await expandAndTap('Call the bank', /^snooze \d+ min$/i);
   check(!!sn, 'notification shows a Snooze button', sn);
@@ -262,7 +264,7 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
   shot('sign-in');
   console.log('  on screen: ' + nodes().filter(x => x.text).slice(0, 12).map(x => x.text).join(' | '));
   check(!!appPid() && !/FATAL EXCEPTION/.test(sh('logcat -d -b crash')), 'sign-in does not crash the app');
-  if (!resumed()) { sh('input keyevent KEYCODE_BACK'); await sleep(2000); }
+  if (!resumed()) { key('BACK'); await sleep(2000); }
   const fa = sh('logcat -d').split('\n').filter(l => /FirebaseAuth|Credential|GoogleId|capacitor-firebase/i.test(l)).slice(-8);
   if (fa.length) console.log('  log:\n    ' + fa.join('\n    '));
 
