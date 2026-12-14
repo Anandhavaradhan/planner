@@ -205,11 +205,12 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
   await page.evaluate(() => window.scrollTo(0, 0));
 
   step('Back button');
-  // Press Back until `done` (at most 3 times). A slow emulator's "isn't responding" box can swallow a
+  // Press Back until `done` (at most 6 times). A slow emulator's "isn't responding" box can swallow a
   // press, and with the keyboard up the first Back only closes the keyboard, as on any Android phone.
   async function backUntil(done) {
-    for (let i = 1; i <= 3; i++) {
-      key('BACK'); await sleep(900);
+    for (let i = 1; i <= 6; i++) {
+      if (i > 2) { dismissNotResponding(); await sleep(1500); }
+      key('BACK'); await sleep(i > 2 ? 1500 : 900);
       if (await ev(done)) return true;
       console.log('  (Back pressed again: ' + (/mInputShown=true/.test(sh('dumpsys input_method')) ? 'the first one closed the keyboard' : 'the emulator missed it') + ')');
     }
