@@ -223,7 +223,7 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
   step('A real reminder while the app is closed, then tap Done');
   const t1 = await addTaskSoon('Test reminder');
   const p1 = await until(async () => { const p = await pending(); return p.some(x => x.title === 'Test reminder') ? p : null; }, 10000) || await pending();
-  check(p1.some(x => x.title === 'Test reminder'), 'new task gets a reminder at ' + t1);
+  check(p1.some(x => x.title === 'Test reminder'), 'new task gets a reminder at ' + t1, { count: p1.length, task: await ev(() => JSON.stringify((JSON.parse(localStorage.getItem('wkplan.v1') || '{}').tasks || []).filter(t => /Test reminder/.test(t.title)))), sample: p1.slice(0, 3).map(x => [x.title, x.schedule]) });
   const id1 = await ev(() => JSON.parse(localStorage.getItem('wkplan.v1')).tasks.find(t => t.title === 'Test reminder').id);
   key('HOME'); await sleep(1500);
   sh(`am kill ${PKG}`); await sleep(1500);
