@@ -59,7 +59,7 @@ function fakeCapacitor(init) {
     App: { addListener, minimizeApp: async () => rec('minimizeApp'), getInfo: async () => ({ version: cfg.nativeVersion || window.APP_VERSION, build: '1' }) },
     CapacitorUpdater: { notifyAppReady: async () => { rec('notifyAppReady'); return {}; }, download: async a => { rec('download', a); if (!/^[0-9a-f]{64}$/i.test(a.checksum || '')) throw new Error('Checksum required'); return { id: 'bundle-' + a.version, version: a.version }; }, next: async a => { rec('next', a); return { id: a.id }; } },
     FirebaseAuthentication: cfg.noFA ? undefined : {
-      signInWithGoogle: async () => { rec('signInWithGoogle'); if (cfg.cancel) throw new Error('The user canceled the sign-in flow.'); return { credential: { idToken: 'tok-' + cfg.acct } }; },
+      signInWithGoogle: async () => { rec('signInWithGoogle'); if (cfg.cancel) throw new Error('The user canceled the sign-in flow.'); if (cfg.signInError) throw new Error(cfg.signInError); return { credential: { idToken: 'tok-' + cfg.acct } }; },
       signOut: async () => rec('FA.signOut')
     }
   } };
@@ -454,6 +454,17 @@ async function addTask(p, title, time, days = [1], extra = {}) {
   let E = await device('E', { native: true, cfg: { perm: 'granted', cancel: true } });
   await E.click('nav [data-view=settings]'); await E.click('#signInBtn'); await sleep(400);
   check(!/did not work/.test(await E.textContent('#tMsg')) && await E.locator('#signInBtn').count() === 1, 'backing out of Google sign-in is quiet');
+  await E.context().close();
+  for (const [err, want, what] of [
+    ['No credentials available', /No Google account found on this phone.*\(No credentials available\)/, 'no Google account on the phone: says to add one, with the reason'],
+    ['auth/network-request-failed', /Could not reach Google.*\(auth\/network-request-failed\)/, 'no connection: says so, with the reason'],
+    ['Something odd [10]', /^Sign-in did not work\. Please try again\. \(Something odd \[10\]\)$/, 'any other problem: does not blame the internet, shows the reason']]) {
+    E = await device('E', { native: true, cfg: { perm: 'granted', signInError: err } });
+    await E.click('nav [data-view=settings]'); await E.click('#signInBtn'); await sleep(400);
+    check(want.test(await E.textContent('#tMsg')), what, await E.textContent('#tMsg'));
+    await E.context().close();
+  }
+  E = await device('E', { native: true, cfg: { perm: 'granted', cancel: true } });
 
   step('Errors');
   for (const p of [A, B, C, D, E]) check(p.errors.length === 0, `no errors on device ${p.name}`, p.errors);

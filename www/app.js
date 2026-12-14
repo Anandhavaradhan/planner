@@ -994,9 +994,19 @@ async function signIn(){
    catch(e){ if (/popup-blocked|operation-not-supported|popup-closed-by-browser/.test(e.code || '')) await fb.signInWithRedirect(fbAuth, p); else throw e; }
   }
  } catch(e) {
+  const why = String((e && (e.code || e.message)) || e || '').replace(/^Firebase: /, '').trim();
   if (/cancel|popup-closed-by-user|12501|canceled/i.test((e.code||'') + ' ' + (e.message||''))) return;
-  console.warn(e); toast('Sign-in did not work. Check the internet and try again.', {ms:6000});
+  console.warn('sign-in', e);
+  toast(signInHelp(why) + (why ? ' (' + why.slice(0, 90) + ')' : ''), {ms:12000});
  }
+}
+// Say what went wrong, in plain words; the short reason in brackets helps when someone asks for help.
+function signInHelp(why){
+ if (navigator.onLine === false || /network-request-failed|network ?error|timed? ?out|UnknownHost|unreachable|ERR_INTERNET/i.test(why)) return 'Could not reach Google. Check the internet connection and try again.';
+ if (/no credential|NoCredential|no google account|account.*not found/i.test(why)) return 'No Google account found on this phone. Add one in the phone\'s Settings › Accounts, then try again.';
+ if (/play services|GooglePlayServices|SERVICE_VERSION_UPDATE|update google/i.test(why)) return 'Google Play services needs an update. Update it from the Play Store, then try again.';
+ if (/popup-blocked/i.test(why)) return 'The browser blocked the sign-in window. Allow pop-ups for this site and try again.';
+ return 'Sign-in did not work. Please try again.';
 }
 async function signOutNow(){
  if (!confirm('Sign out? Your plan stays on this device but stops syncing.')) return;
