@@ -318,6 +318,18 @@ with zipfile.ZipFile(src) as a, zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) 
   if (!resumed()) { key('BACK'); await sleep(2000); }
   const fa = sh('logcat -d').split('\n').filter(l => /FirebaseAuth|Credential|GoogleId|capacitor-firebase/i.test(l)).slice(-8);
   if (fa.length) console.log('  log:\n    ' + fa.join('\n    '));
+  // The second half of sign-in runs inside the app's own page: it hands Google's answer to Firebase.
+  // A made-up answer must come back as "invalid", which proves the page reaches Google's sign-in
+  // server (a page that cannot would say network-request-failed, the "no internet" message).
+  const probe = await ev(async () => {
+    try {
+      const f = await import('./vendor/firebase.js');
+      const a = f.initializeApp(window.FIREBASE_CONFIG, 'probe-' + Date.now());
+      await f.signInWithCredential(f.initializeAuth(a), f.GoogleAuthProvider.credential('not-a-real-sign-in'));
+      return 'accepted a made-up sign-in';
+    } catch (e) { return String((e && (e.code || e.message)) || e); }
+  }).catch(e => 'probe failed: ' + e);
+  check(/invalid-credential|invalid-idp-response/i.test(probe), "the app's page reaches Google's sign-in server and gets a proper answer", probe);
 
   step('Log check');
   const crash = appCrashes();

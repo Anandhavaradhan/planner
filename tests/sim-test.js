@@ -59,7 +59,9 @@ function fakeCapacitor(init) {
     App: { addListener, minimizeApp: async () => rec('minimizeApp'), getInfo: async () => ({ version: cfg.nativeVersion || window.APP_VERSION, build: '1' }) },
     CapacitorUpdater: { notifyAppReady: async () => { rec('notifyAppReady'); return {}; }, download: async a => { rec('download', a); if (!/^[0-9a-f]{64}$/i.test(a.checksum || '')) throw new Error('Checksum required'); return { id: 'bundle-' + a.version, version: a.version }; }, next: async a => { rec('next', a); return { id: a.id }; } },
     FirebaseAuthentication: cfg.noFA ? undefined : {
-      signInWithGoogle: async () => { rec('signInWithGoogle'); if (cfg.cancel) throw new Error('The user canceled the sign-in flow.'); if (cfg.signInError) throw new Error(cfg.signInError); return { credential: { idToken: 'tok-' + cfg.acct } }; },
+      signInWithGoogle: async (o) => { rec('signInWithGoogle', o || {}); if (cfg.cancel) throw new Error('The user canceled the sign-in flow.'); if (cfg.signInError) throw new Error(cfg.signInError);
+        if (cfg.sheetError && !(o && o.useCredentialManager === false)) throw new Error(cfg.sheetError);
+        return { credential: { idToken: 'tok-' + cfg.acct } }; },
       signOut: async () => rec('FA.signOut')
     }
   } };
@@ -464,6 +466,14 @@ async function addTask(p, title, time, days = [1], extra = {}) {
     check(want.test(await E.textContent('#tMsg')), what, await E.textContent('#tMsg'));
     await E.context().close();
   }
+  step('Google sign-in sheet fails on the phone');
+  E = await device('E', { native: true, cfg: { perm: 'granted', acct: 'asha', sheetError: 'androidx.credentials.exceptions.GetCredentialUnsupportedException: Your device doesn\'t support credential manager' } });
+  await E.click('nav [data-view=settings]'); await E.click('#signInBtn'); await sleep(800);
+  const tries = await calls(E, 'signInWithGoogle');
+  check(tries.length === 2 && tries[1] && tries[1].useCredentialManager === false, 'opens the classic Google account chooser instead', tries);
+  check(/Asha/.test(await E.textContent('#setBody')) && await E.locator('#signOutBtn').count() === 1, 'and signs in', await E.textContent('#tMsg'));
+  check(!/did not work|Could not reach/.test(await E.textContent('#tMsg')), 'with no error message');
+  await E.context().close();
   E = await device('E', { native: true, cfg: { perm: 'granted', cancel: true } });
 
   step('Errors');

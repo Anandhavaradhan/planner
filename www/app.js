@@ -984,10 +984,16 @@ async function signIn(){
  try {
   if (NATIVE) {
    if (!FA) throw new Error('Google sign-in is not available in this version of the app.');
-   const r = await FA.signInWithGoogle();
+   const r = await googleOnPhone();
    const tok = r && r.credential && r.credential.idToken;
    if (!tok) throw new Error('Google did not return a sign-in.');
-   await fb.signInWithCredential(fbAuth, fb.GoogleAuthProvider.credential(tok));
+   const cred = fb.GoogleAuthProvider.credential(tok);
+   try { await fb.signInWithCredential(fbAuth, cred); }
+   catch(e){   // a phone that has only just come online: one more try before giving up
+    if (!/network-request-failed/.test(e.code || '')) throw e;
+    await new Promise(ok => setTimeout(ok, 2000));
+    await fb.signInWithCredential(fbAuth, cred);
+   }
   } else {
    const p = new fb.GoogleAuthProvider(); p.setCustomParameters({prompt:'select_account'});
    try { await fb.signInWithPopup(fbAuth, p); }
@@ -995,9 +1001,26 @@ async function signIn(){
   }
  } catch(e) {
   const why = String((e && (e.code || e.message)) || e || '').replace(/^Firebase: /, '').trim();
-  if (/cancel|popup-closed-by-user|12501|canceled/i.test((e.code||'') + ' ' + (e.message||''))) return;
+  if (isCancel(e)) return;
   console.warn('sign-in', e);
-  toast(signInHelp(why) + (why ? ' (' + why.slice(0, 90) + ')' : ''), {ms:12000});
+  toast(signInHelp(why) + (why ? ' (' + why.slice(0, 160) + ')' : ''), {ms:15000});
+ }
+}
+const isCancel = e => /cancel|popup-closed-by-user|12501/i.test(((e && e.code) || '') + ' ' + ((e && e.message) || ''));
+// Android: Google's newer sign-in sheet (Credential Manager) fails on some phones, depending on the make
+// and its settings. When it fails for any reason other than the person backing out, open the classic
+// Google account chooser instead, which works on every phone with Google Play services.
+async function googleOnPhone(){
+ try { return await FA.signInWithGoogle(); }
+ catch(e1){
+  if (IOS || isCancel(e1)) throw e1;
+  console.warn('sign-in: the Google sign-in sheet failed, trying the account chooser', e1);
+  try { return await FA.signInWithGoogle({useCredentialManager: false}); }
+  catch(e2){
+   if (isCancel(e2)) throw e2;
+   const r1 = String(e1.code || e1.message || e1), r2 = String(e2.code || e2.message || e2);
+   throw new Error(r2 === r1 ? r2 : r2 + '; first try: ' + r1);
+  }
  }
 }
 // Say what went wrong, in plain words; the short reason in brackets helps when someone asks for help.
