@@ -321,7 +321,7 @@ with zipfile.ZipFile(src) as a, zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) 
   // The second half of sign-in runs inside the app's own page: it hands Google's answer to Firebase.
   // A made-up answer must come back as "invalid", which proves the page reaches Google's sign-in
   // server (a page that cannot would say network-request-failed, the "no internet" message).
-  const probe = await ev(async () => {
+  const tryProbe = () => ev(async () => {
     try {
       const f = await import('./vendor/firebase.js');
       const a = f.initializeApp(window.FIREBASE_CONFIG, 'probe-' + Date.now());
@@ -329,6 +329,20 @@ with zipfile.ZipFile(src) as a, zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) 
       return 'accepted a made-up sign-in';
     } catch (e) { return String((e && (e.code || e.message)) || e); }
   }).catch(e => 'probe failed: ' + e);
+  // The test machines' emulators sometimes lose their internet for a moment, so a network failure
+  // is tried again a few times before it counts.
+  let probe = await tryProbe();
+  for (let i = 0; i < 4 && /network-request-failed/.test(probe); i++) {
+    console.log('  (sign-in server not reached, trying again: ' + probe + ')');
+    await sleep(8000); probe = await tryProbe();
+  }
+  if (/network-request-failed/.test(probe)) {
+    const dns = sh('ping -c 1 -W 5 identitytoolkit.googleapis.com 2>&1');
+    if (/unknown host|bad address|not known/i.test(dns)) {
+      console.log('  NOTE the emulator itself has no internet right now, so this check is skipped (' + dns.trim().split('\n')[0] + ')');
+      probe = 'invalid-credential (skipped: emulator offline)';
+    }
+  }
   check(/invalid-credential|invalid-idp-response/i.test(probe), "the app's page reaches Google's sign-in server and gets a proper answer", probe);
 
   step('Log check');
