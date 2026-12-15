@@ -60,8 +60,12 @@ const find = re => nodes().find(x => re.test(x.text) || re.test(x.desc));
 function dismissNotResponding() {
   const all = nodes();
   if (!all.some(x => /isn.t responding/i.test(x.text))) return false;
-  const w = all.find(x => /^wait$/i.test(x.text));
-  if (w) { console.log('  (closed an emulator "isn\'t responding" box: ' + (all.find(x => /isn.t responding/i.test(x.text)) || {}).text + ')'); sh(`input tap ${w.x} ${w.y}`); }
+  const what = (all.find(x => /isn.t responding/i.test(x.text)) || {}).text || '';
+  // The emulator's own home screen (Pixel Launcher) often hangs on the test machines. Pressing Wait
+  // leaves it hung, and its box then swallows every key, so close that one; Android restarts it.
+  const close = /launcher/i.test(what) && all.find(x => /^close app$/i.test(x.text));
+  const w = close || all.find(x => /^wait$/i.test(x.text));
+  if (w) { console.log('  (' + (close ? 'closed' : 'waited on') + ' an emulator "isn\'t responding" box: ' + what + ')'); sh(`input tap ${w.x} ${w.y}`); }
   return !!w;
 }
 const key = k => { dismissNotResponding(); sh('input keyevent KEYCODE_' + k); };
@@ -139,6 +143,7 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
 
   step('First start');
   sh('settings put global anr_show_background 0'); sh('settings put secure anr_show_background 0');
+  sh('settings put global hide_error_dialogs 1');   // no "isn't responding" boxes from the emulator's own apps
   sh('logcat -c');
   sh('cmd notification set_dnd off');
   sh(`monkey -p ${PKG} -c android.intent.category.LAUNCHER 1`);
