@@ -167,7 +167,10 @@ setTimeout(() => { console.log('\nFAIL the test did not finish within 30 minutes
     await click('#wAllow');
     await sleep(1500); shot('permission-dialog');
     check(!!(await tapText(/^allow$/i)), 'Android asks for notification permission, and we tap Allow');
-    const stepShown = await until(() => ev(() => document.getElementById('welcome').classList.contains('open') ? ['wStep1', 'wStep2', 'wStep3'].find(id => !document.getElementById(id).hidden) : 'closed: ' + document.getElementById('tMsg').textContent), 20000, 500);
+    const stepNow = () => ev(() => document.getElementById('welcome').classList.contains('open') ? ['wStep1', 'wStep2', 'wStep3'].find(id => !document.getElementById(id).hidden) : 'closed: ' + document.getElementById('tMsg').textContent);
+    const stepShown = await stepNow();
+    // The app checks with Android itself after the dialog closes (about 1.5 seconds later), so give it time to move on.
+    await until(async () => (await stepNow()) !== 'wStep1', 20000, 500);
     await sleep(1000);
     const finalStep = await ev(() => document.getElementById('welcome').classList.contains('open') ? ['wStep1', 'wStep2', 'wStep3'].find(id => !document.getElementById(id).hidden) : 'closed: ' + document.getElementById('tMsg').textContent);
     if (finalStep !== 'wStep3') {   // what does the app see? (is the link to Android still answering?)
